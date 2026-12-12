@@ -1,0 +1,103 @@
+import json
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from camops.analytics import Analytics, Line, Zone
+from camops.automation import IncidentManager
+from camops.llm import LLMClient, LLMConfig, LLMError
+from camops.pipeline import run
+from camops.synth import render
+from camops.track import Tracker, hungarian
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+class T:
+    def __init__(self, i, x, y):
+        self.id, self.center = i, (x, y)
+
+
+def test_hungarian_finds_optimal_assignment():
+    cost = np.array([[4, 1, 3], [2, 0, 5], [3, 2, 2]], float)
+    pairs = hungarian(cost)
+    assert sum(cost[i, j] for i, j in pairs) == 5
+    assert len(hungarian(np.array([[1, 9], [9, 1], [5, 5]], float))) == 2   # rectangular
+
+
+def test_tracker_keeps_ids_through_crossing_paths():
+    tr = Tracker(max_distance=30, min_hits=2)
+    ids = set()
+    for f in range(40):                       # two objects cross each other diagonally
+        a = (10 + f * 5, 10 + f * 5)
+        b = (210 - f * 5, 10 + f * 5)
+        out = tr.update([(a[0] - 8, a[1] - 8, 16, 16), (b[0] - 8, b[1] - 8, 16, 16)])
+        ids |= {t.id for t in out}
+    assert ids == {1, 2}
+
+
+def test_tracker_survives_short_occlusion():
+    tr = Tracker(max_misses=5, min_hits=2)
+    for f in range(10):
+        tr.update([(f * 4, 50, 16, 16)])
+    for f in range(10, 13):
+        tr.update([])                         # object hidden for 3 frames
+    out = tr.update([(13 * 4, 50, 16, 16)])
+    assert [t.id for t in out] == [1]
+
+
+def test_line_counts_in_and_out_with_hysteresis():
+    an = Analytics([Line("door", (0, 100), (200, 100), "down")], [], 20, (200, 200))
+    for y in list(range(80, 121, 2)) + [98, 102, 99, 101] + list(range(120, 79, -2)):
+        an.update(0, [T(1, 50, y)])
+    assert an.counts["door"] == {"in": 1, "out": 1}   # jitter on the line is ignored
+
+
+def test_restricted_zone_and_crowding_events():
+    zr = Zone("staff", [(0, 0), (50, 0), (50, 50), (0, 50)], "restricted", max_dwell_s=1.0)
+    zc = Zone("door", [(100, 0), (200, 0), (200, 100), (100, 100)], "crowd", max_people=3, min_crowd_s=0.5)
+    an = Analytics([], [zr, zc], 10, (200, 200))
+    events = []
+    for f in range(15):
+        events += an.update(f, [T(1, 20, 20), T(2, 120, 50), T(3, 150, 50), T(4, 180, 50)])
+    kinds = sorted(e.type for e in events)
+    assert kinds == ["crowding", "loitering"]          # each raised once, not every frame
+
+
+class FakeLLM(LLMClient):
+    def __init__(self, reply):
+        self.config = LLMConfig(provider="fake", model="fake")
+        self.reply = reply
+
+    def complete(self, *a, **k):
+        if isinstance(self.reply, Exception):
+            raise self.reply
+        return self.reply
+
+
+def _event():
+    from camops.analytics import Event
+    return Event("loitering", "staff-only", 10, 0.5, [7], {"dwell_s": 4.0, "limit_s": 4.0})
+
+
+def test_incident_uses_llm_and_falls_back(tmp_path):
+    frame = np.zeros((100, 100, 3), np.uint8)
+    good = FakeLLM('{"title": "Visitor in staff area", "severity": "high", "summary": "s", "recommended_action": "a"}')
+    inc = IncidentManager(tmp_path, good).handle(_event(), frame, {7: (10, 10, 20, 20)})
+    assert inc.written_by == "llm" and inc.severity == "high"
+    inc2 = IncidentManager(tmp_path / "b", FakeLLM(LLMError("down"))).handle(_event(), frame, {})
+    assert inc2.written_by == "template" and "staff-only" in inc2.title
+    assert (tmp_path / "snapshots" / inc.snapshot).exists()
+    assert "Visitor in staff area" in (tmp_path / "incidents.csv").read_text()
+
+
+@pytest.mark.slow
+def test_end_to_end_on_synthetic_clip(tmp_path):
+    render(tmp_path / "data", seconds=30)
+    r = run(tmp_path / "data" / "entrance.mp4", ROOT / "sample_data" / "entrance_config.json", tmp_path / "out",
+            LLMClient(LLMConfig("offline")), save_video=False)
+    assert r.counts["entrance"] == {"in": 15, "out": 6}
+    stats = json.loads((tmp_path / "out" / "stats.json").read_text())
+    assert {i["type"] for i in stats["incidents"]} == {"loitering", "crowding"}
+    assert (tmp_path / "out" / "dashboard.html").stat().st_size > 10_000
