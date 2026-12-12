@@ -1,0 +1,5 @@
+numpy>=1.26
+opencv-python-headless>=4.9
+httpx>=0.27
+pillow>=10
+# optional: ultralytics (for --detector yolo)
