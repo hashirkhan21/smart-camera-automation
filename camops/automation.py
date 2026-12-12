@@ -1,0 +1,129 @@
+"""What happens after the camera sees something: incident write-up, logging, alerting, shift report."""
+from __future__ import annotations
+
+import csv
+import json
+from dataclasses import asdict, dataclass
+from pathlib import Path
+
+import cv2
+import httpx
+import numpy as np
+
+from .analytics import Event
+from .llm import LLMClient, LLMError
+
+INCIDENT_PROMPT = """You are the operations assistant for a retail store's camera system.
+Given one detected event as JSON, return ONLY JSON:
+{"title": "max 8 words", "severity": "low" | "medium" | "high",
+ "summary": "2 sentences a store manager can act on, using only the facts given",
+ "recommended_action": "one concrete next step"}
+Do not guess identities, intent, or anything not in the data."""
+
+REPORT_PROMPT = """Write a short end-of-shift report (Markdown, under 150 words) for a store manager from the
+camera analytics JSON. Lead with foot traffic, then incidents, then one suggestion grounded in the data
+(for example staffing at the busiest minute). Use only the numbers given."""
+
+
+@dataclass
+class Incident:
+    id: int
+    type: str
+    zone: str
+    time_s: float
+    frame: int
+    track_ids: str
+    severity: str
+    title: str
+    summary: str
+    recommended_action: str
+    snapshot: str
+    written_by: str
+
+
+def template_incident(e: Event) -> dict:
+    if e.type == "loitering":
+        return {
+            "title": f"Person lingering in {e.zone}",
+            "severity": "medium",
+            "summary": (f"Track {e.track_ids[0]} has stayed in the {e.zone} area for {e.details['dwell_s']} s "
+                        f"(limit {e.details['limit_s']} s) at {e.time_s} s into the recording."),
+            "recommended_action": f"Ask a staff member to check the {e.zone} area.",
+        }
+    if e.type == "crowding":
+        return {
+            "title": f"Crowd building at {e.zone}",
+            "severity": "low",
+            "summary": (f"{e.details['people']} people have been in the {e.zone} area for over {e.details['for_s']} s "
+                        f"(limit {e.details['limit']}) at {e.time_s} s into the recording."),
+            "recommended_action": "Open another till or send a greeter to the entrance.",
+        }
+    return {"title": e.type, "severity": "low", "summary": json.dumps(asdict(e)), "recommended_action": "Review footage."}
+
+
+class IncidentManager:
+    def __init__(self, out_dir: Path, llm: LLMClient, webhook_url: str = "", camera_name: str = "camera-1"):
+        self.out = Path(out_dir)
+        (self.out / "snapshots").mkdir(parents=True, exist_ok=True)
+        self.llm, self.webhook_url, self.camera = llm, webhook_url, camera_name
+        self.incidents: list[Incident] = []
+
+    def handle(self, e: Event, frame: np.ndarray, boxes: dict[int, tuple[int, int, int, int]]) -> Incident:
+        snap = frame.copy()
+        for tid in e.track_ids:
+            if tid in boxes:
+                x, y, w, h = boxes[tid]
+                cv2.rectangle(snap, (x - 4, y - 4), (x + w + 4, y + h + 4), (0, 0, 255), 3)
+        name = f"incident_{len(self.incidents) + 1:03d}_{e.type}.jpg"
+        cv2.imwrite(str(self.out / "snapshots" / name), snap)
+
+        data, by = None, "template"
+        if not self.llm.is_offline:
+            try:
+                data = self.llm.complete_json(INCIDENT_PROMPT, json.dumps({"camera": self.camera, **asdict(e)}), 400)
+                if data.get("severity") not in ("low", "medium", "high"):
+                    data["severity"] = "medium"
+                by = "llm"
+            except LLMError as exc:
+                print(f"  ! incident write-up fell back to template: {exc}")
+        data = data or template_incident(e)
+        inc = Incident(len(self.incidents) + 1, e.type, e.zone, e.time_s, e.frame, " ".join(map(str, e.track_ids)),
+                       data["severity"], data["title"], data["summary"], data["recommended_action"], name, by)
+        self.incidents.append(inc)
+        self._log(inc)
+        if self.webhook_url:
+            self._alert(inc)
+        print(f"  ! incident #{inc.id} [{inc.severity}] {inc.title} at {inc.time_s}s")
+        return inc
+
+    def _log(self, inc: Incident) -> None:
+        path = self.out / "incidents.csv"
+        new = not path.exists()
+        with path.open("a", newline="", encoding="utf-8") as f:
+            w = csv.DictWriter(f, fieldnames=list(asdict(inc)))
+            if new:
+                w.writeheader()
+            w.writerow(asdict(inc))
+
+    def _alert(self, inc: Incident) -> None:
+        """Slack-compatible payload; works with Teams/Discord/Zapier/n8n webhooks that accept JSON."""
+        text = f"*[{inc.severity.upper()}] {inc.title}* ({self.camera}, t={inc.time_s}s)\n{inc.summary}\nNext step: {inc.recommended_action}"
+        try:
+            httpx.post(self.webhook_url, json={"text": text, "incident": asdict(inc)}, timeout=10).raise_for_status()
+        except httpx.HTTPError as exc:
+            print(f"  ! webhook failed: {exc}")
+
+    def shift_report(self, stats: dict) -> str:
+        if not self.llm.is_offline:
+            try:
+                return self.llm.complete(REPORT_PROMPT, json.dumps(stats), 500).strip()
+            except LLMError as exc:
+                print(f"  ! report fell back to template: {exc}")
+        busiest = max(stats["occupancy_peak"].items(), key=lambda kv: kv[1]) if stats["occupancy_peak"] else ("-", 0)
+        lines = [
+            f"**Foot traffic:** {stats['entered']} people in, {stats['exited']} out over {stats['duration_s']} s of video.",
+            f"**Busiest area:** {busiest[0]} with up to {busiest[1]} people at once.",
+            f"**Incidents:** {len(self.incidents)}"
+            + ("".join(f"\n- #{i.id} [{i.severity}] {i.title} at {i.time_s} s: {i.recommended_action}" for i in self.incidents) or " (none)"),
+        ]
+        return "\n\n".join(lines)
