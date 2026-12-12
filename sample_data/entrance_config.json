@@ -1,0 +1,13 @@
+{
+  "camera": "store-entrance-cam",
+  "bucket_s": 5,
+  "lines": [
+    {"name": "entrance", "p1": [40, 240], "p2": [460, 240], "in_direction": "down"}
+  ],
+  "zones": [
+    {"name": "staff-only", "kind": "restricted", "polygon": [[470, 300], [630, 300], [630, 470], [470, 470]], "max_dwell_s": 4.0},
+    {"name": "doorway", "kind": "crowd", "polygon": [[180, 45], [460, 45], [460, 200], [180, 200]], "max_people": 4, "min_crowd_s": 2.0}
+  ],
+  "motion": {"min_area": 250, "split_area": 1800, "history": 1500},
+  "tracker": {"max_distance": 45, "max_misses": 12, "min_hits": 3}
+}
