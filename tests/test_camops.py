@@ -489,3 +489,15 @@ def test_a_zone_with_no_area_is_refused(tmp_path, polygon):
     from camops.pipeline import ConfigError, load_config
     with pytest.raises(ConfigError, match="'flat'.*no area"):
         load_config(_cfg(tmp_path, {"zones": [{"name": "flat", "polygon": polygon}]}))
+
+
+def test_template_shift_report_on_a_stream_uses_wall_clock_times(tmp_path):
+    frame = np.zeros((100, 100, 3), np.uint8)
+    stats = {"entered": 3, "exited": 1, "duration_s": 60, "occupancy_peak": {"doorway": 2}}
+    live = IncidentManager(tmp_path, FakeLLM(LLMError("down")), live=True)
+    inc = live.handle(_event(), frame, {})
+    report = live.shift_report(stats)
+    assert f"at {inc.at}:" in report and "0.5 s" not in report and "s of the stream" in report
+    from_file = IncidentManager(tmp_path / "file", FakeLLM(LLMError("down")))
+    from_file.handle(_event(), frame, {})
+    assert "at 0.5 s:" in from_file.shift_report(stats) and "s of video" in from_file.shift_report(stats)

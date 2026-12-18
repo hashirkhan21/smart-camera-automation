@@ -163,9 +163,11 @@ class IncidentManager:
                 print(f"  ! report fell back to template: {exc}")
         busiest = max(stats["occupancy_peak"].items(), key=lambda kv: kv[1]) if stats["occupancy_peak"] else ("-", 0)
         lines = [
-            f"**Foot traffic:** {stats['entered']} people in, {stats['exited']} out over {stats['duration_s']} s of video.",
+            f"**Foot traffic:** {stats['entered']} people in, {stats['exited']} out over {stats['duration_s']} s of "
+            + ("the stream." if self.live else "video."),
             f"**Busiest area:** {busiest[0]} with up to {busiest[1]} people at once.",
             f"**Incidents:** {len(self.incidents)}"
-            + ("".join(f"\n- #{i.id} [{i.severity}] {i.title} at {i.time_s} s: {i.recommended_action}" for i in self.incidents) or " (none)"),
+            + ("".join(f"\n- #{i.id} [{i.severity}] {i.title} at {i.at or f'{i.time_s} s'}: {i.recommended_action}"
+                       for i in self.incidents) or " (none)"),
         ]
         return "\n\n".join(lines)
