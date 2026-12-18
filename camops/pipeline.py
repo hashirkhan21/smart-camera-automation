@@ -137,11 +137,16 @@ def _check_tuning(cfg: dict, section: str, cls) -> None:
     block = cfg.get(section, {})
     if not isinstance(block, dict):
         raise ConfigError(f"{section}: expected an object of settings, got {block!r}")
-    allowed = [p for p in inspect.signature(cls.__init__).parameters if p != "self"]
+    params = {n: p for n, p in inspect.signature(cls.__init__).parameters.items() if n != "self"}
     for key, value in block.items():
-        if key not in allowed:
-            raise ConfigError(f"{section}: unknown setting {key!r} (known: {', '.join(allowed)})")
+        if key not in params:
+            raise ConfigError(f"{section}: unknown setting {key!r} (known: {', '.join(params)})")
         _positive(block, key, None, section)
+        # e.g. OpenCV refuses a fractional "history" with a TypeError once the video is already open
+        if params[key].annotation in (int, "int") and not float(value).is_integer():
+            raise ConfigError(f"{section}: {key} must be a whole number, got {value!r}")
+        if params[key].annotation in (int, "int"):
+            block[key] = int(value)  # 1500.0 from a JSON editor is fine, but OpenCV wants 1500
 
 
 DEFAULT_FPS = 20.0

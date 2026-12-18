@@ -543,3 +543,13 @@ def test_dashboard_shows_wall_clock_times_for_a_stream(tmp_path):
     stats.update(live=False, incidents=[{**inc, "at": ""}])
     page = write_dashboard(tmp_path, stats, "report").read_text()
     assert "t=18.6 s" in page and "s of video analysed" in page
+
+
+def test_whole_number_settings_are_checked_before_the_run(tmp_path):
+    from camops.detect import MotionDetector
+    from camops.pipeline import ConfigError, load_config
+    with pytest.raises(ConfigError, match="motion: history must be a whole number, got 1500.5"):
+        load_config(_cfg(tmp_path, {"zones": [ZONE], "motion": {"history": 1500.5}}))
+    _, _, cfg = load_config(_cfg(tmp_path, {"zones": [ZONE], "motion": {"history": 1500.0, "var_threshold": 20.5}}))
+    assert cfg["motion"] == {"history": 1500, "var_threshold": 20.5}
+    MotionDetector(**cfg["motion"])  # OpenCV accepts it
