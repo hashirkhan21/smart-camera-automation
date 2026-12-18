@@ -289,3 +289,32 @@ def test_webhook_outcome_is_recorded_per_incident(tmp_path, monkeypatch):
     assert IncidentManager(tmp_path / "quiet", FakeLLM(LLMError("down"))).handle(_event(), frame, {}).alert == ""
     rows = (tmp_path / "incidents.csv").read_text().splitlines()
     assert rows[0].endswith(",alert") and rows[1].endswith(",sent") and rows[2].endswith(",failed")
+
+
+def test_loitering_needs_one_continuous_visit():
+    staff = Zone("staff", [(0, 0), (50, 0), (50, 50), (0, 50)], "restricted", max_dwell_s=2.0)
+    an = Analytics([], [staff], 10, (200, 200))
+    events, f = [], 0
+    for visit in range(3):                     # three 1.5 s visits with 3 s outside in between
+        for _ in range(15):
+            events += an.update(f, [T(1, 20, 20)])
+            f += 1
+        for _ in range(30):
+            events += an.update(f, [T(1, 150, 150)])
+            f += 1
+    assert events == []                        # 4.5 s inside in total, but never 2 s at once
+    for _ in range(25):
+        events += an.update(f, [T(1, 20, 20)])
+        f += 1
+    assert [e.type for e in events] == ["loitering"]
+
+
+def test_state_for_departed_tracks_is_forgotten():
+    an = Analytics([Line("door", (0, 100), (200, 100))], [Zone("z", [(0, 0), (50, 0), (50, 50), (0, 50)])], 10, (200, 200))
+    for tid in range(1, 50):                   # 49 people pass, one after another
+        for k in range(5):
+            an.update(tid * 5 + k, [T(tid, 20, 20 + k)])
+    for f in range(250, 1300):                 # then the scene is empty for over a minute
+        an.update(f, [])
+    assert an._side == {} and an.dwell == {} and an._last_seen == {}
+    assert an.counts["door"] == {"in": 0, "out": 0}

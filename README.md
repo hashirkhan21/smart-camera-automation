@@ -26,6 +26,8 @@ limits for venues, and staff dispatch when a crowd builds.
   people in the doorway for T seconds". Each event fires once and re-arms when the situation clears; a
   crowd zone also waits `cooldown_s` (default 60) before alerting again, so a crowd that thins out for a
   moment and comes back does not send a second alert.
+  Dwell time counts one continuous visit (more than 1 s outside starts a new one), and state for people
+  who left over a minute ago is dropped, so memory stays flat on a stream that runs for days.
 - **Automation**: per incident, a snapshot with the person boxed, a short write-up (title, severity,
   summary, next step) from an LLM or a template, a row in `incidents.csv`, and a webhook alert. If the
   webhook is down the run carries on, and the row's `alert` column says `failed`.

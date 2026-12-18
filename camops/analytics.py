@@ -9,6 +9,10 @@ import numpy as np
 from .track import Track
 
 
+REVISIT_GAP_S = 1.0     # outside a zone longer than this, and dwell time starts again on return
+FORGET_AFTER_S = 60.0   # per-track state is dropped once a track has not been seen for this long
+
+
 @dataclass
 class Line:
     name: str
@@ -48,7 +52,9 @@ class Analytics:
         self.counts = {l.name: {"in": 0, "out": 0} for l in lines}
         self.counts_by_bucket: dict[int, dict[str, int]] = {}   # bucket start (s) -> in/out
         self._side: dict[tuple[str, int], int] = {}
-        self.dwell: dict[tuple[str, int], int] = {}            # frames inside zone per track
+        self.dwell: dict[tuple[str, int], int] = {}            # frames inside zone per track (current visit)
+        self._last_inside: dict[tuple[str, int], int] = {}     # last frame each track was inside each zone
+        self._last_seen: dict[int, int] = {}                   # last frame each track id was seen
         self._alerted: set[tuple[str, str, int]] = set()
         self._crowd_since: dict[str, int | None] = {z.name: None for z in zones}
         self._crowd_alerted: dict[str, bool] = {z.name: False for z in zones}
@@ -66,6 +72,7 @@ class Analytics:
         t_s = frame_idx / self.fps
         bucket = int(t_s // self.bucket_s) * self.bucket_s
         for tr in tracks:
+            self._last_seen[tr.id] = frame_idx
             c = tr.center
             ix, iy = int(c[0]), int(c[1])
             if 0 <= iy < self.heat.shape[0] and 0 <= ix < self.heat.shape[1]:
@@ -89,6 +96,9 @@ class Analytics:
             self.occupancy[z.name].append(len(inside))
             for tr in inside:
                 k = (z.name, tr.id)
+                if frame_idx - self._last_inside.get(k, frame_idx) > self.fps * REVISIT_GAP_S:
+                    self.dwell[k] = 0  # left and came back: a new visit, not one long stay
+                self._last_inside[k] = frame_idx
                 self.dwell[k] = self.dwell.get(k, 0) + 1
                 if z.kind == "restricted" and self.dwell[k] / self.fps >= z.max_dwell_s and ("loitering", z.name, tr.id) not in self._alerted:
                     self._alerted.add(("loitering", z.name, tr.id))
@@ -110,7 +120,21 @@ class Analytics:
                 else:
                     self._crowd_since[z.name] = None
                     self._crowd_alerted[z.name] = False        # re-arm once the crowd clears
+        if frame_idx % int(self.fps * FORGET_AFTER_S or 1) == 0:
+            self._forget(frame_idx)
         return events
+
+    def _forget(self, frame_idx: int) -> None:
+        """Drop per-track state for people gone for a while, so memory stays flat on a 24/7 stream."""
+        gone = {tid for tid, f in self._last_seen.items() if frame_idx - f > self.fps * FORGET_AFTER_S}
+        if not gone:
+            return
+        for d in (self._side, self.dwell, self._last_inside):
+            for k in [k for k in d if k[1] in gone]:
+                del d[k]
+        self._alerted = {a for a in self._alerted if a[2] not in gone}
+        for tid in gone:
+            del self._last_seen[tid]
 
     @staticmethod
     def _within_segment(line: Line, pt) -> bool:
