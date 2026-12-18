@@ -553,3 +553,11 @@ def test_whole_number_settings_are_checked_before_the_run(tmp_path):
     _, _, cfg = load_config(_cfg(tmp_path, {"zones": [ZONE], "motion": {"history": 1500.0, "var_threshold": 20.5}}))
     assert cfg["motion"] == {"history": 1500, "var_threshold": 20.5}
     MotionDetector(**cfg["motion"])  # OpenCV accepts it
+
+
+def test_a_track_that_stays_all_day_keeps_a_short_trail():
+    from camops.track import HISTORY_LEN, Tracker
+    tr = Tracker()
+    for _ in range(2000):                  # someone standing still in view on a stream
+        tracks = tr.update([(100, 100, 20, 40)])
+    assert len(tracks) == 1 and len(tracks[0].history) == HISTORY_LEN

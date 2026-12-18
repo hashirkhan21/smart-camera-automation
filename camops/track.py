@@ -70,6 +70,9 @@ class Track:
         return int(cx - self.w / 2), int(cy - self.h / 2), int(self.w), int(self.h)
 
 
+HISTORY_LEN = 50  # centre points kept per track (the annotated video draws the last 25)
+
+
 class Tracker:
     F = np.array([[1, 0, 1, 0], [0, 1, 0, 1], [0, 0, 1, 0], [0, 0, 0, 1]], float)
     Hm = np.array([[1, 0, 0, 0], [0, 1, 0, 0]], float)
@@ -108,6 +111,9 @@ class Tracker:
         for t in self.tracks:
             if t.misses == 0:
                 t.history.append(t.center)
+                # only the recent trail is drawn; one person standing in view all day on a stream
+                # would otherwise keep a point per frame for as long as the program runs
+                del t.history[:-HISTORY_LEN]
         return [t for t in self.tracks if t.hits >= self.min_hits and t.misses == 0]
 
     def _correct(self, t: Track, d: np.ndarray) -> None:
