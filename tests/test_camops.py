@@ -242,3 +242,25 @@ def test_cooldown_is_validated(tmp_path):
     from camops.pipeline import ConfigError, load_config
     with pytest.raises(ConfigError, match="cooldown_s"):
         load_config(_cfg(tmp_path, {"zones": [{**ZONE, "cooldown_s": -5}]}))
+
+
+@pytest.mark.parametrize("extra, message", [
+    ({"motion": {"min_aera": 200}}, "unknown setting 'min_aera'"),
+    ({"tracker": {"max_misses": 0}}, "max_misses must be a positive number"),
+    ({"tracker": [45, 12]}, "tracker: expected an object"),
+    ({"bucket_s": "60"}, "bucket_s must be a positive number"),
+])
+def test_tuning_blocks_are_checked_before_the_run(tmp_path, extra, message):
+    from camops.pipeline import ConfigError, load_config
+    cfg = json.loads((ROOT / "sample_data" / "entrance_config.json").read_text())
+    cfg.update(extra)
+    path = tmp_path / "c.json"
+    path.write_text(json.dumps(cfg))
+    with pytest.raises(ConfigError, match=re.escape(message)):
+        load_config(path)
+
+
+def test_sample_config_tuning_is_accepted():
+    from camops.pipeline import load_config
+    _, _, cfg = load_config(ROOT / "sample_data" / "entrance_config.json")
+    assert cfg["motion"]["history"] == 1500

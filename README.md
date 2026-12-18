@@ -70,8 +70,8 @@ pytest -q
 
 Lines and zones live in a JSON config (`sample_data/entrance_config.json`), so the same code works for any
 camera: draw the polygons once in pixel coordinates. The config is checked before the video opens: a
-missing polygon point, an unknown zone kind or a duplicate name stops the run with a message naming the
-entry, and points outside the video frame print a warning (usually a config drawn for another resolution).
+missing polygon point, an unknown zone kind, a duplicate name or a misspelt `motion` / `tracker` setting
+stops the run with a message naming the entry, and points outside the video frame print a warning (usually a config drawn for another resolution).
 
 To have an LLM write the incident reports and the shift summary, and to send alerts:
 

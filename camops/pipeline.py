@@ -1,6 +1,7 @@
 """Run the full system over a video: detect -> track -> analytics -> incidents -> outputs."""
 from __future__ import annotations
 
+import inspect
 import json
 import time
 from dataclasses import dataclass, field
@@ -97,7 +98,22 @@ def load_config(path: str | Path) -> tuple[list[Line], list[Zone], dict]:
             raise ConfigError(f"{where}: cooldown_s must be 0 or more, got {cooldown!r}")
         zones.append(Zone(z["name"], polygon, kind, _positive(z, "max_dwell_s", 5.0, where),
                           int(_positive(z, "max_people", 4, where)), _positive(z, "min_crowd_s", 2.0, where), cooldown))
+    _positive(cfg, "bucket_s", 60, "bucket_s")
+    for section, cls in (("motion", MotionDetector), ("tracker", Tracker)):
+        _check_tuning(cfg, section, cls)
     return lines, zones, cfg
+
+
+def _check_tuning(cfg: dict, section: str, cls) -> None:
+    """Check a tuning block ("motion", "tracker") before the run, not as a TypeError mid-video."""
+    block = cfg.get(section, {})
+    if not isinstance(block, dict):
+        raise ConfigError(f"{section}: expected an object of settings, got {block!r}")
+    allowed = [p for p in inspect.signature(cls.__init__).parameters if p != "self"]
+    for key, value in block.items():
+        if key not in allowed:
+            raise ConfigError(f"{section}: unknown setting {key!r} (known: {', '.join(allowed)})")
+        _positive(block, key, None, section)
 
 
 def check_fits_frame(lines: list[Line], zones: list[Zone], width: int, height: int) -> list[str]:
