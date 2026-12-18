@@ -45,13 +45,16 @@ class Incident:
     at: str = ""            # wall-clock time (UTC, ISO 8601) for live streams; "" for video files
 
 
-def template_incident(e: Event) -> dict:
+def template_incident(e: Event, at: str = "") -> dict:
+    """Write-up without a model. `at` is the wall-clock time on a live stream, where "N s into the
+    recording" would mean time since the program started."""
+    when = f"at {at}" if at else f"at {e.time_s} s into the recording"
     if e.type == "loitering":
         return {
             "title": f"Person lingering in {e.zone}",
             "severity": "medium",
             "summary": (f"Track {e.track_ids[0]} has stayed in the {e.zone} area for {e.details['dwell_s']} s "
-                        f"(limit {e.details['limit_s']} s) at {e.time_s} s into the recording."),
+                        f"(limit {e.details['limit_s']} s) {when}."),
             "recommended_action": f"Ask a staff member to check the {e.zone} area.",
         }
     if e.type == "crowding":
@@ -59,7 +62,7 @@ def template_incident(e: Event) -> dict:
             "title": f"Crowd building at {e.zone}",
             "severity": "low",
             "summary": (f"{e.details['people']} people have been in the {e.zone} area for over {e.details['for_s']} s "
-                        f"(limit {e.details['limit']}) at {e.time_s} s into the recording."),
+                        f"(limit {e.details['limit']}) {when}."),
             "recommended_action": "Open another till or send a greeter to the entrance.",
         }
     return {"title": e.type, "severity": "low", "summary": json.dumps(asdict(e)), "recommended_action": "Review footage."}
@@ -103,7 +106,8 @@ class IncidentManager:
         name = f"incident_{len(self.incidents) + 1:03d}_{e.type}.jpg"
         cv2.imwrite(str(self.out / "snapshots" / name), snap)
 
-        data, by = template_incident(e), "template"
+        at = datetime.now(timezone.utc).isoformat(timespec="seconds") if self.live else ""
+        data, by = template_incident(e, at), "template"
         if not self.llm.is_offline:
             try:
                 reply = self.llm.complete_json(INCIDENT_PROMPT, json.dumps({"camera": self.camera, **asdict(e)}), 400)
@@ -116,8 +120,7 @@ class IncidentManager:
                 print(f"  ! incident write-up fell back to template: {exc}")
         inc = Incident(len(self.incidents) + 1, e.type, e.zone, e.time_s, e.frame, " ".join(map(str, e.track_ids)),
                        data["severity"], data["title"], data["summary"], data["recommended_action"], name, by)
-        if self.live:
-            inc.at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        inc.at = at
         self.incidents.append(inc)
         if self.webhook_url:
             inc.alert = "sent" if self._alert(inc) else "failed"

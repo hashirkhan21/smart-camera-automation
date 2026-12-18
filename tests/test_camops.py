@@ -336,7 +336,9 @@ def test_stream_incidents_carry_wall_clock_time(tmp_path, monkeypatch):
     inc = live.handle(_event(), frame, {})
     assert datetime.fromisoformat(inc.at).tzinfo is not None
     assert f"at {inc.at}" in posted[0]["text"]
-    assert IncidentManager(tmp_path / "file", FakeLLM(LLMError("down"))).handle(_event(), frame, {}).at == ""
+    assert inc.summary.endswith(f"at {inc.at}.") and "into the recording" not in inc.summary
+    from_file = IncidentManager(tmp_path / "file", FakeLLM(LLMError("down"))).handle(_event(), frame, {})
+    assert from_file.at == "" and from_file.summary.endswith("at 0.5 s into the recording.")
 
 
 def test_zone_occupancy_keeps_current_and_peak_without_history():
