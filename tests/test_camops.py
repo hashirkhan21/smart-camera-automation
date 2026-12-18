@@ -344,3 +344,37 @@ def test_zone_occupancy_keeps_current_and_peak_without_history():
     for f in range(1, 500):
         an.update(f, [T(1, 10, 10)])
     assert an.occupancy == {"z": 1} and an.occupancy_peak == {"z": 3}
+
+
+@pytest.mark.parametrize("yolo, message", [
+    ([0], "yolo: expected an object"),
+    ({"model": "x.pt"}, "unknown setting 'model'"),
+    ({"weights": ""}, "weights must be"),
+    ({"classes": []}, "classes must be a list"),
+    ({"classes": ["person"]}, "classes must be a list"),
+    ({"conf": 1.5}, "conf must be between 0 and 1"),
+])
+def test_yolo_block_is_checked(tmp_path, yolo, message):
+    from camops.pipeline import ConfigError, load_config
+    with pytest.raises(ConfigError, match=re.escape(message)):
+        load_config(_cfg(tmp_path, {"zones": [ZONE], "yolo": yolo}))
+
+
+def test_yolo_settings_reach_the_detector(tmp_path, monkeypatch):
+    import camops.pipeline as pl
+
+    seen = {}
+
+    class FakeYolo:
+        def __init__(self, **kw):
+            seen.update(kw)
+
+        def __call__(self, frame):
+            return []
+
+    monkeypatch.setattr(pl, "YoloDetector", FakeYolo)
+    cfg = _cfg(tmp_path, {"zones": [ZONE], "yolo": {"weights": "y.pt", "classes": [0, 2], "conf": 0.5}})
+    render(tmp_path / "data", seconds=1)
+    pl.run(tmp_path / "data" / "entrance.mp4", cfg, tmp_path / "out", LLMClient(LLMConfig("offline")),
+           "yolo", save_video=False, max_seconds=0.5)
+    assert seen == {"weights": "y.pt", "classes": (0, 2), "conf": 0.5}

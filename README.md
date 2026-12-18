@@ -160,6 +160,8 @@ stream reconnects with a simulated dead stream (not a real camera).
 
 ## Extending
 
-- Vehicles or other classes: use `--detector yolo` and change `classes` in `YoloDetector`.
+- Vehicles or other classes: use `--detector yolo` and add a `"yolo"` block to the camera config, for example
+  `"yolo": {"weights": "yolov8n.pt", "classes": [0, 2], "conf": 0.35}` (COCO class 0 is a person, 2 a car).
+  The block is checked when the config loads; the YOLO detector itself is not run in this repo's tests or sample.
 - New rules (wrong-way walking, after-hours presence, occupancy limits): add them in `Analytics.update`.
 - Live dashboards: push `stats.json` to Google Sheets, Grafana or a FastAPI endpoint.

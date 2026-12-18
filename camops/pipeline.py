@@ -102,7 +102,27 @@ def load_config(path: str | Path) -> tuple[list[Line], list[Zone], dict]:
     _positive(cfg, "bucket_s", 60, "bucket_s")
     for section, cls in (("motion", MotionDetector), ("tracker", Tracker)):
         _check_tuning(cfg, section, cls)
+    _check_yolo(cfg)
     return lines, zones, cfg
+
+
+def _check_yolo(cfg: dict) -> None:
+    """Optional "yolo" block for --detector yolo: {"weights": "yolov8n.pt", "classes": [0, 2], "conf": 0.35}."""
+    block = cfg.get("yolo", {})
+    if not isinstance(block, dict):
+        raise ConfigError(f"yolo: expected an object of settings, got {block!r}")
+    for key in block:
+        if key not in ("weights", "classes", "conf"):
+            raise ConfigError(f"yolo: unknown setting {key!r} (known: weights, classes, conf)")
+    if "weights" in block and (not isinstance(block["weights"], str) or not block["weights"].strip()):
+        raise ConfigError(f"yolo: weights must be a model file name or path, got {block['weights']!r}")
+    classes = block.get("classes", [0])
+    if (not isinstance(classes, list) or not classes
+            or any(isinstance(c, bool) or not isinstance(c, int) or c < 0 for c in classes)):
+        raise ConfigError(f"yolo: classes must be a list of class numbers such as [0] for people, got {classes!r}")
+    conf = block.get("conf", 0.35)
+    if isinstance(conf, bool) or not isinstance(conf, (int, float)) or not 0 < conf <= 1:
+        raise ConfigError(f"yolo: conf must be between 0 and 1, got {conf!r}")
 
 
 def _check_tuning(cfg: dict, section: str, cls) -> None:
@@ -178,7 +198,13 @@ def run(video: str | Path, config: str | Path, out_dir: str | Path, llm: LLMClie
     w, h = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
     for warning in check_fits_frame(lines, zones, w, h):
         print(f"  ! config: {warning}")
-    det = MotionDetector(**cfg.get("motion", {})) if detector == "motion" else YoloDetector()
+    if detector == "motion":
+        det = MotionDetector(**cfg.get("motion", {}))
+    else:
+        yolo = dict(cfg.get("yolo", {}))
+        if "classes" in yolo:
+            yolo["classes"] = tuple(yolo["classes"])
+        det = YoloDetector(**yolo)
     tracker = Tracker(**cfg.get("tracker", {}))
     analytics = Analytics(lines, zones, fps, (h, w), cfg.get("bucket_s", 60))
     incidents = IncidentManager(out, llm or LLMClient(), webhook_url, cfg.get("camera", "camera-1"), live=_is_stream(video))
