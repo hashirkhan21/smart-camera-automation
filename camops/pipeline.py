@@ -237,6 +237,8 @@ def run(video: str | Path, config: str | Path, out_dir: str | Path, llm: LLMClie
             if writer:
                 writer.write(draw(frame, tracks, lines, zones, analytics, f, fps))
             f += 1
+    except KeyboardInterrupt:  # Ctrl+C is how a live stream is stopped: still write stats, report and dashboard
+        print(f"\n  stopped by Ctrl+C after {f} frames; writing the outputs for what was processed")
     finally:  # close the video, writer and event log even if a frame raises, so outputs stay readable
         elapsed = time.perf_counter() - t0
         cap.release()

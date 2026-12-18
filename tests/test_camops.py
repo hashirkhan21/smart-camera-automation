@@ -410,3 +410,24 @@ def test_webhook_is_retried_once_on_busy_or_dropped(tmp_path, monkeypatch, statu
     mgr._sleep = waits.append
     assert mgr.handle(_event(), np.zeros((50, 50, 3), np.uint8), {}).alert == alert
     assert len(calls) == posts and len(waits) == posts - 1
+
+
+def test_ctrl_c_still_writes_the_run_outputs(tmp_path, monkeypatch):
+    import camops.pipeline as pl
+
+    render(tmp_path / "data", seconds=2)
+    real = pl.Tracker.update
+    calls = {"n": 0}
+
+    def update(self, boxes):
+        calls["n"] += 1
+        if calls["n"] == 15:
+            raise KeyboardInterrupt
+        return real(self, boxes)
+
+    monkeypatch.setattr(pl.Tracker, "update", update)
+    r = run(tmp_path / "data" / "entrance.mp4", ROOT / "sample_data" / "entrance_config.json", tmp_path / "out",
+            LLMClient(LLMConfig("offline")), save_video=False)
+    assert r.frames == 14
+    for name in ("stats.json", "shift_report.md", "dashboard.html", "heatmap.png"):
+        assert (tmp_path / "out" / name).exists()

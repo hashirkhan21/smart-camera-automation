@@ -89,6 +89,7 @@ python -m camops rtsp://camera.local/stream --config my_camera.json --webhook ht
 
 For a stream, a dropped connection is reopened up to 5 times in a row (with backoff) before the run ends,
 and `--max-seconds 3600` stops after an hour of video so the dashboard and shift report get written.
+Stopping with Ctrl+C also writes them, for the frames processed so far.
 Reconnects are tested with a simulated dead stream, not against a real camera.
 
 ## About the sample data
