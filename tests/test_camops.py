@@ -184,3 +184,21 @@ def test_stream_reconnects_then_gives_up(tmp_path, monkeypatch):
     r = run("rtsp://camera.example/stream", ROOT / "sample_data" / "entrance_config.json", tmp_path / "out",
             LLMClient(LLMConfig("offline")), save_video=False, reconnects=2)
     assert r.frames == 0 and len(opened) == 3  # first open + 2 reconnects
+
+
+@pytest.mark.parametrize("argv, env, message", [
+    (["missing.mp4", "--config", "sample_data/entrance_config.json"], {}, "video not found"),
+    (["sample_data/entrance.mp4", "--config", "nope.json"], {}, "config file not found"),
+    (["sample_data/entrance.mp4", "--config", "sample_data/entrance_config.json", "--max-seconds", "0"], {}, "must be positive"),
+    (["sample_data/entrance.mp4", "--config", "sample_data/entrance_config.json"], {"LLM_PROVIDER": "anthropic"}, "LLM_MODEL"),
+])
+def test_cli_explains_bad_arguments(monkeypatch, capsys, argv, env, message):
+    from camops.__main__ import main
+    monkeypatch.chdir(ROOT)
+    for var in ("LLM_PROVIDER", "LLM_MODEL"):
+        monkeypatch.delenv(var, raising=False)
+    for k, v in env.items():
+        monkeypatch.setenv(k, v)
+    with pytest.raises(SystemExit) as exit_info:
+        main(argv)
+    assert exit_info.value.code == 2 and message in capsys.readouterr().err
