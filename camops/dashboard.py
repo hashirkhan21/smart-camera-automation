@@ -7,7 +7,16 @@ from pathlib import Path
 
 
 def _img(path: Path) -> str:
-    return "data:image/" + path.suffix.lstrip(".").replace("jpg", "jpeg") + ";base64," + base64.b64encode(path.read_bytes()).decode()
+    """Inline an image; a missing file gives an empty src instead of failing the whole dashboard."""
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return ""
+    return "data:image/" + path.suffix.lstrip(".").replace("jpg", "jpeg") + ";base64," + base64.b64encode(data).decode()
+
+
+def _alert_note(alert: str) -> str:
+    return {"sent": " &middot; alert sent", "failed": ' &middot; <strong class="fail">alert failed</strong>'}.get(alert, "")
 
 
 def _traffic_svg(stats: dict) -> str:
@@ -47,7 +56,7 @@ def write_dashboard(out: Path, stats: dict, report_md: str) -> Path:
         f'<div class="inc"><img src="{_img(out / "snapshots" / i["snapshot"])}" alt="snapshot of incident {i["id"]}">'
         f'<div><div class="sev {i["severity"]}">{i["severity"].upper()}</div><h3>#{i["id"]} {html.escape(i["title"])}</h3>'
         f'<p>{html.escape(i["summary"])}</p><p class="muted">Next step: {html.escape(i["recommended_action"])} '
-        f'&middot; t={i["time_s"]} s &middot; written by {i["written_by"]}</p></div></div>'
+        f'&middot; t={i["time_s"]} s &middot; written by {i["written_by"]}{_alert_note(i.get("alert", ""))}</p></div></div>'
         for i in stats["incidents"]
     ) or "<p class='muted'>No incidents.</p>"
     table = "".join(f"<tr><td>{s}s</td><td>{v['in']}</td><td>{v['out']}</td></tr>" for s, v in stats["counts_by_bucket"].items())
@@ -67,7 +76,7 @@ svg{{width:100%;height:auto}} .grid{{stroke:var(--grid);stroke-width:1}} .axis{{
 .legend span{{display:inline-flex;align-items:center;gap:6px;margin-right:14px}} .legend i{{width:10px;height:10px;border-radius:2px;display:inline-block}}
 .inc{{display:grid;grid-template-columns:200px 1fr;gap:14px;margin-bottom:12px}} .inc img{{width:200px;border-radius:6px}}
 .sev{{display:inline-block;font-size:11px;font-weight:700;padding:1px 6px;border-radius:4px;color:#fff}}
-.sev.low{{background:var(--ok)}} .sev.medium{{background:var(--warn)}} .sev.high{{background:var(--crit)}}
+.fail{{color:var(--crit)}} .sev.low{{background:var(--ok)}} .sev.medium{{background:var(--warn)}} .sev.high{{background:var(--crit)}}
 img.heat{{width:100%;border-radius:6px}} table{{border-collapse:collapse;width:100%}} td,th{{padding:2px 8px;text-align:right;border-bottom:1px solid var(--grid)}}
 pre{{white-space:pre-wrap;font:inherit}}
 </style></head><body><div class="viz-root">
