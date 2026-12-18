@@ -336,3 +336,11 @@ def test_stream_incidents_carry_wall_clock_time(tmp_path, monkeypatch):
     assert datetime.fromisoformat(inc.at).tzinfo is not None
     assert f"at {inc.at}" in posted[0]["text"]
     assert IncidentManager(tmp_path / "file", FakeLLM(LLMError("down"))).handle(_event(), frame, {}).at == ""
+
+
+def test_zone_occupancy_keeps_current_and_peak_without_history():
+    an = Analytics([], [Zone("z", [(0, 0), (50, 0), (50, 50), (0, 50)])], 10, (200, 200))
+    an.update(0, [T(1, 10, 10), T(2, 20, 20), T(3, 30, 30)])
+    for f in range(1, 500):
+        an.update(f, [T(1, 10, 10)])
+    assert an.occupancy == {"z": 1} and an.occupancy_peak == {"z": 3}

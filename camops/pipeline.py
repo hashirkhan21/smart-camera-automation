@@ -138,7 +138,7 @@ def draw(frame, tracks, lines, zones, analytics, frame_idx, fps):
     for z in zones:
         pts = np.array(z.polygon, np.int32)
         cv2.polylines(out, [pts], True, ZONE_COLORS.get(z.kind, (200, 200, 0)), 2)
-        cv2.putText(out, f"{z.name}: {analytics.occupancy[z.name][-1]}", tuple(pts[0] + [6, 18]),
+        cv2.putText(out, f"{z.name}: {analytics.occupancy[z.name]}", tuple(pts[0] + [6, 18]),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 2)
     for l in lines:
         cv2.line(out, l.p1, l.p2, (255, 255, 255), 2)
@@ -228,7 +228,7 @@ def run(video: str | Path, config: str | Path, out_dir: str | Path, llm: LLMClie
         "counts_by_line": analytics.counts,
         "bucket_s": analytics.bucket_s,
         "counts_by_bucket": {str(k): v for k, v in sorted(analytics.counts_by_bucket.items())},
-        "occupancy_peak": {z: max(v) if v else 0 for z, v in analytics.occupancy.items()},
+        "occupancy_peak": dict(analytics.occupancy_peak),
         "incidents": [i.__dict__ for i in incidents.incidents],
     }
     (out / "stats.json").write_text(json.dumps(stats, indent=2))

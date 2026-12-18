@@ -59,7 +59,9 @@ class Analytics:
         self._crowd_since: dict[str, int | None] = {z.name: None for z in zones}
         self._crowd_alerted: dict[str, bool] = {z.name: False for z in zones}
         self._last_crowd_alert: dict[str, float] = {}           # zone -> time (s) of its last crowding alert
-        self.occupancy: dict[str, list[int]] = {z.name: [] for z in zones}
+        # current and peak people per zone; a per-frame history would grow without limit on a 24/7 stream
+        self.occupancy: dict[str, int] = {z.name: 0 for z in zones}
+        self.occupancy_peak: dict[str, int] = {z.name: 0 for z in zones}
         self.heat = np.zeros(shape, np.float32)
 
     def _side_of(self, line: Line, pt) -> float:
@@ -93,7 +95,8 @@ class Analytics:
                     m[direction] += 1
         for z in self.zones:
             inside = [tr for tr in tracks if z.contains(tr.center)]
-            self.occupancy[z.name].append(len(inside))
+            self.occupancy[z.name] = len(inside)
+            self.occupancy_peak[z.name] = max(self.occupancy_peak[z.name], len(inside))
             for tr in inside:
                 k = (z.name, tr.id)
                 if frame_idx - self._last_inside.get(k, frame_idx) > self.fps * REVISIT_GAP_S:
