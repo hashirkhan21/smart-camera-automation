@@ -144,7 +144,10 @@ class IncidentManager:
     def shift_report(self, stats: dict) -> str:
         if not self.llm.is_offline:
             try:
-                return self.llm.complete(REPORT_PROMPT, json.dumps(stats), 500).strip()
+                text = self.llm.complete(REPORT_PROMPT, json.dumps(stats), 500).strip()
+                if text:
+                    return text
+                print("  ! report came back empty, using template")
             except LLMError as exc:
                 print(f"  ! report fell back to template: {exc}")
         busiest = max(stats["occupancy_peak"].items(), key=lambda kv: kv[1]) if stats["occupancy_peak"] else ("-", 0)

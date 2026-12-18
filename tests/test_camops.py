@@ -378,3 +378,10 @@ def test_yolo_settings_reach_the_detector(tmp_path, monkeypatch):
     pl.run(tmp_path / "data" / "entrance.mp4", cfg, tmp_path / "out", LLMClient(LLMConfig("offline")),
            "yolo", save_video=False, max_seconds=0.5)
     assert seen == {"weights": "y.pt", "classes": (0, 2), "conf": 0.5}
+
+
+@pytest.mark.parametrize("reply", ["", "   \n", LLMError("down")])
+def test_shift_report_falls_back_when_the_model_gives_nothing(tmp_path, reply):
+    stats = {"entered": 15, "exited": 6, "duration_s": 30, "occupancy_peak": {"doorway": 5}}
+    report = IncidentManager(tmp_path, FakeLLM(reply)).shift_report(stats)
+    assert report.startswith("**Foot traffic:** 15 people in")
