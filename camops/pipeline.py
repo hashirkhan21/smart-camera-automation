@@ -144,6 +144,21 @@ def _check_tuning(cfg: dict, section: str, cls) -> None:
         _positive(block, key, None, section)
 
 
+DEFAULT_FPS = 20.0
+
+
+def usable_fps(reported: float) -> float:
+    """The frame rate to time dwell, crowding and buckets by.
+
+    Some RTSP cameras report 0, or their clock rate (90000) as the frame rate through OpenCV; taken
+    as is, 10 seconds of loitering would read as a fraction of a second and no alert would ever fire.
+    """
+    if 1 <= reported <= 240:
+        return reported
+    print(f"  ! the video reports {reported:g} frames per second, which can't be right; timing by {DEFAULT_FPS:g} fps")
+    return DEFAULT_FPS
+
+
 def check_fits_frame(lines: list[Line], zones: list[Zone], width: int, height: int) -> list[str]:
     """Warnings for points outside the video frame (usually a config drawn for another camera resolution)."""
     out = []
@@ -201,7 +216,7 @@ def run(video: str | Path, config: str | Path, out_dir: str | Path, llm: LLMClie
     cap = cv2.VideoCapture(str(video))
     if not cap.isOpened():
         raise FileNotFoundError(video)
-    fps = cap.get(cv2.CAP_PROP_FPS) or 20
+    fps = usable_fps(cap.get(cv2.CAP_PROP_FPS))
     w, h = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
     for warning in check_fits_frame(lines, zones, w, h):
         print(f"  ! config: {warning}")

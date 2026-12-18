@@ -501,3 +501,26 @@ def test_template_shift_report_on_a_stream_uses_wall_clock_times(tmp_path):
     from_file = IncidentManager(tmp_path / "file", FakeLLM(LLMError("down")))
     from_file.handle(_event(), frame, {})
     assert "at 0.5 s:" in from_file.shift_report(stats) and "s of video" in from_file.shift_report(stats)
+
+
+@pytest.mark.parametrize("reported, used", [(25.0, 25.0), (29.97, 29.97), (0.0, 20.0), (90000.0, 20.0), (-1.0, 20.0)])
+def test_an_impossible_reported_frame_rate_is_replaced(reported, used, capsys):
+    from camops.pipeline import usable_fps
+    assert usable_fps(reported) == used
+    assert ("can't be right" in capsys.readouterr().out) == (used != reported)
+
+
+def test_a_stream_reporting_its_clock_rate_still_times_dwell_in_seconds(tmp_path, monkeypatch):
+    import camops.pipeline as pl
+    real = pl.cv2.VideoCapture
+
+    class ClockRateCapture(real):  # what some RTSP cameras report through OpenCV
+        def get(self, prop):
+            return 90000.0 if prop == pl.cv2.CAP_PROP_FPS else super().get(prop)
+
+    monkeypatch.setattr(pl.cv2, "VideoCapture", ClockRateCapture)
+    render(tmp_path / "data", seconds=2)
+    cfg = _cfg(tmp_path, {"zones": [ZONE]})
+    r = pl.run(tmp_path / "data" / "entrance.mp4", cfg, tmp_path / "out", LLMClient(LLMConfig("offline")),
+               save_video=False)
+    assert json.loads((tmp_path / "out" / "stats.json").read_text())["duration_s"] == round(r.frames / 20, 1)
