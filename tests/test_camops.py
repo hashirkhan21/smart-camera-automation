@@ -289,8 +289,9 @@ def test_webhook_outcome_is_recorded_per_incident(tmp_path, monkeypatch):
     monkeypatch.setattr(automation.httpx, "post", down)
     assert mgr.handle(_event(), frame, {}).alert == "failed"
     assert IncidentManager(tmp_path / "quiet", FakeLLM(LLMError("down"))).handle(_event(), frame, {}).alert == ""
-    rows = (tmp_path / "incidents.csv").read_text().splitlines()
-    assert rows[0].endswith(",alert") and rows[1].endswith(",sent") and rows[2].endswith(",failed")
+    import csv as _csv
+    with (tmp_path / "incidents.csv").open() as f:
+        assert [r["alert"] for r in _csv.DictReader(f)] == ["sent", "failed"]
 
 
 def test_loitering_needs_one_continuous_visit():
@@ -320,3 +321,18 @@ def test_state_for_departed_tracks_is_forgotten():
         an.update(f, [])
     assert an._side == {} and an.dwell == {} and an._last_seen == {}
     assert an.counts["door"] == {"in": 0, "out": 0}
+
+
+def test_stream_incidents_carry_wall_clock_time(tmp_path, monkeypatch):
+    import httpx
+    from datetime import datetime
+    from camops import automation
+    frame = np.zeros((100, 100, 3), np.uint8)
+    posted = []
+    monkeypatch.setattr(automation.httpx, "post",
+                        lambda url, json=None, timeout=None: posted.append(json) or httpx.Response(200, request=httpx.Request("POST", url)))
+    live = IncidentManager(tmp_path, FakeLLM(LLMError("down")), webhook_url="https://hooks.example/x", live=True)
+    inc = live.handle(_event(), frame, {})
+    assert datetime.fromisoformat(inc.at).tzinfo is not None
+    assert f"at {inc.at}" in posted[0]["text"]
+    assert IncidentManager(tmp_path / "file", FakeLLM(LLMError("down"))).handle(_event(), frame, {}).at == ""

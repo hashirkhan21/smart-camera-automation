@@ -4,6 +4,7 @@ from __future__ import annotations
 import csv
 import json
 from dataclasses import asdict, dataclass, fields
+from datetime import datetime, timezone
 from pathlib import Path
 
 import cv2
@@ -40,6 +41,7 @@ class Incident:
     snapshot: str
     written_by: str
     alert: str = ""         # "sent", "failed" or "" when no webhook is set
+    at: str = ""            # wall-clock time (UTC, ISO 8601) for live streams; "" for video files
 
 
 def template_incident(e: Event) -> dict:
@@ -76,13 +78,15 @@ def _clean_write_up(reply) -> dict:
 
 
 class IncidentManager:
-    def __init__(self, out_dir: Path, llm: LLMClient, webhook_url: str = "", camera_name: str = "camera-1"):
+    def __init__(self, out_dir: Path, llm: LLMClient, webhook_url: str = "", camera_name: str = "camera-1",
+                 live: bool = False):
         self.out = Path(out_dir)
         snaps = self.out / "snapshots"
         snaps.mkdir(parents=True, exist_ok=True)
         for old in snaps.glob("incident_*.jpg"):  # a previous run's pictures would sit beside this run's
             old.unlink()
         self.llm, self.webhook_url, self.camera = llm, webhook_url, camera_name
+        self.live = live  # on a stream "18.6 s into the run" means little; say when it happened
         self.incidents: list[Incident] = []
         # Start the log with just a header, so a quiet run still leaves a readable incidents.csv.
         with (self.out / "incidents.csv").open("w", newline="", encoding="utf-8") as f:
@@ -110,6 +114,8 @@ class IncidentManager:
                 print(f"  ! incident write-up fell back to template: {exc}")
         inc = Incident(len(self.incidents) + 1, e.type, e.zone, e.time_s, e.frame, " ".join(map(str, e.track_ids)),
                        data["severity"], data["title"], data["summary"], data["recommended_action"], name, by)
+        if self.live:
+            inc.at = datetime.now(timezone.utc).isoformat(timespec="seconds")
         self.incidents.append(inc)
         if self.webhook_url:
             inc.alert = "sent" if self._alert(inc) else "failed"
@@ -126,7 +132,8 @@ class IncidentManager:
 
         Returns False when the post fails; the incident is still logged, and its alert column says so.
         """
-        text = f"*[{inc.severity.upper()}] {inc.title}* ({self.camera}, t={inc.time_s}s)\n{inc.summary}\nNext step: {inc.recommended_action}"
+        when = f"at {inc.at}" if inc.at else f"t={inc.time_s}s"
+        text = f"*[{inc.severity.upper()}] {inc.title}* ({self.camera}, {when})\n{inc.summary}\nNext step: {inc.recommended_action}"
         try:
             httpx.post(self.webhook_url, json={"text": text, "incident": asdict(inc)}, timeout=10).raise_for_status()
             return True

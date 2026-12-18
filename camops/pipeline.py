@@ -181,7 +181,7 @@ def run(video: str | Path, config: str | Path, out_dir: str | Path, llm: LLMClie
     det = MotionDetector(**cfg.get("motion", {})) if detector == "motion" else YoloDetector()
     tracker = Tracker(**cfg.get("tracker", {}))
     analytics = Analytics(lines, zones, fps, (h, w), cfg.get("bucket_s", 60))
-    incidents = IncidentManager(out, llm or LLMClient(), webhook_url, cfg.get("camera", "camera-1"))
+    incidents = IncidentManager(out, llm or LLMClient(), webhook_url, cfg.get("camera", "camera-1"), live=_is_stream(video))
     writer = cv2.VideoWriter(str(out / "annotated.mp4"), cv2.VideoWriter_fourcc(*"mp4v"), fps, (w, h)) if save_video else None
     events_f = (out / "events.jsonl").open("w")
 
