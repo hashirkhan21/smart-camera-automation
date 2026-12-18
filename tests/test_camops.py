@@ -431,3 +431,33 @@ def test_ctrl_c_still_writes_the_run_outputs(tmp_path, monkeypatch):
     assert r.frames == 14
     for name in ("stats.json", "shift_report.md", "dashboard.html", "heatmap.png"):
         assert (tmp_path / "out" / name).exists()
+
+
+def test_a_stream_does_not_keep_per_frame_track_history(tmp_path, monkeypatch):
+    import camops.pipeline as pl
+
+    frame = np.zeros((480, 640, 3), np.uint8)
+
+    class FiveFrames:
+        left = 5
+
+        def __init__(self, src):
+            pass
+
+        def isOpened(self):
+            return True
+
+        def get(self, prop):
+            return {pl.cv2.CAP_PROP_FPS: 20, pl.cv2.CAP_PROP_FRAME_WIDTH: 640, pl.cv2.CAP_PROP_FRAME_HEIGHT: 480}.get(prop, 0)
+
+        def read(self):
+            FiveFrames.left -= 1
+            return (True, frame) if FiveFrames.left >= 0 else (False, None)
+
+        def release(self):
+            pass
+
+    monkeypatch.setattr(pl.cv2, "VideoCapture", FiveFrames)
+    r = run("rtsp://camera.example/stream", ROOT / "sample_data" / "entrance_config.json", tmp_path / "out",
+            LLMClient(LLMConfig("offline")), save_video=False, max_seconds=0.25)
+    assert r.frames == 5 and r.tracks_per_frame == []

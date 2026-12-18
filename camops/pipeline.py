@@ -28,7 +28,7 @@ class RunResult:
     counts: dict
     incidents: int
     outputs: dict = field(default_factory=dict)
-    tracks_per_frame: list = field(default_factory=list)
+    tracks_per_frame: list = field(default_factory=list)   # video files only (used by the evaluation script)
     incident_list: list = field(default_factory=list)
 
 
@@ -212,6 +212,7 @@ def run(video: str | Path, config: str | Path, out_dir: str | Path, llm: LLMClie
     events_f = (out / "events.jsonl").open("w")
 
     t0, f, first_frame, per_frame = time.perf_counter(), 0, None, []
+    keep_tracks = not _is_stream(video)  # one entry per frame would grow without limit on a 24/7 stream
     max_frames = int(max_seconds * fps) if max_seconds else None
     failures = 0
     try:
@@ -230,7 +231,8 @@ def run(video: str | Path, config: str | Path, out_dir: str | Path, llm: LLMClie
             if first_frame is None:
                 first_frame = frame.copy()
             tracks = tracker.update(det(frame))
-            per_frame.append([(t.id, *t.center) for t in tracks])
+            if keep_tracks:
+                per_frame.append([(t.id, *t.center) for t in tracks])
             for e in analytics.update(f, tracks):
                 events_f.write(json.dumps(e.__dict__) + "\n")
                 incidents.handle(e, frame, {t.id: t.box for t in tracks})
