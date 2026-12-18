@@ -61,6 +61,19 @@ def template_incident(e: Event) -> dict:
     return {"title": e.type, "severity": "low", "summary": json.dumps(asdict(e)), "recommended_action": "Review footage."}
 
 
+def _clean_write_up(reply) -> dict:
+    """Keep only non-empty text fields from a model reply; normalise severity spelling."""
+    if not isinstance(reply, dict):
+        return {}
+    out = {k: str(reply[k]).strip() for k in ("title", "summary", "recommended_action")
+           if isinstance(reply.get(k), (str, int, float)) and str(reply[k]).strip()}
+    if not out:
+        return {}
+    severity = str(reply.get("severity", "")).strip().lower()
+    out["severity"] = severity if severity in ("low", "medium", "high") else "medium"
+    return out
+
+
 class IncidentManager:
     def __init__(self, out_dir: Path, llm: LLMClient, webhook_url: str = "", camera_name: str = "camera-1"):
         self.out = Path(out_dir)
@@ -77,16 +90,17 @@ class IncidentManager:
         name = f"incident_{len(self.incidents) + 1:03d}_{e.type}.jpg"
         cv2.imwrite(str(self.out / "snapshots" / name), snap)
 
-        data, by = None, "template"
+        data, by = template_incident(e), "template"
         if not self.llm.is_offline:
             try:
-                data = self.llm.complete_json(INCIDENT_PROMPT, json.dumps({"camera": self.camera, **asdict(e)}), 400)
-                if data.get("severity") not in ("low", "medium", "high"):
-                    data["severity"] = "medium"
-                by = "llm"
+                reply = self.llm.complete_json(INCIDENT_PROMPT, json.dumps({"camera": self.camera, **asdict(e)}), 400)
+                written = _clean_write_up(reply)
+                if written:
+                    data, by = {**data, **written}, "llm"  # any field the model left out keeps the template text
+                else:
+                    print("  ! incident write-up had no usable fields, using template")
             except LLMError as exc:
                 print(f"  ! incident write-up fell back to template: {exc}")
-        data = data or template_incident(e)
         inc = Incident(len(self.incidents) + 1, e.type, e.zone, e.time_s, e.frame, " ".join(map(str, e.track_ids)),
                        data["severity"], data["title"], data["summary"], data["recommended_action"], name, by)
         self.incidents.append(inc)

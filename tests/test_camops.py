@@ -101,3 +101,15 @@ def test_end_to_end_on_synthetic_clip(tmp_path):
     stats = json.loads((tmp_path / "out" / "stats.json").read_text())
     assert {i["type"] for i in stats["incidents"]} == {"loitering", "crowding"}
     assert (tmp_path / "out" / "dashboard.html").stat().st_size > 10_000
+
+
+@pytest.mark.parametrize("reply, written_by, title, severity", [
+    ('{"title": "Visitor in staff area", "severity": "HIGH"}', "llm", "Visitor in staff area", "high"),  # partial
+    ('{"title": "Visitor", "severity": "urgent", "summary": "s", "recommended_action": "a"}', "llm", "Visitor", "medium"),
+    ('{"title": "", "summary": null}', "template", "Person lingering in staff-only", "medium"),
+    ('["not", "an", "object"]', "template", "Person lingering in staff-only", "medium"),
+])
+def test_incident_write_up_survives_incomplete_model_replies(tmp_path, reply, written_by, title, severity):
+    inc = IncidentManager(tmp_path, FakeLLM(reply)).handle(_event(), np.zeros((50, 50, 3), np.uint8), {})
+    assert (inc.written_by, inc.title, inc.severity) == (written_by, title, severity)
+    assert inc.summary and inc.recommended_action  # missing fields come from the template, never empty
