@@ -18,7 +18,7 @@ class Line:
     name: str
     p1: tuple[int, int]
     p2: tuple[int, int]
-    in_direction: str = "down"          # crossing toward +y (down) or -y (up) counts as "in"
+    in_direction: str = "down"          # moving down, up, left or right across the line counts as "in"
     margin: float = 6.0                 # hysteresis in pixels, so jitter on the line is not counted
 
 
@@ -88,8 +88,7 @@ class Analytics:
                 prev = self._side.get(key)
                 self._side[key] = side
                 if prev is not None and prev != side and self._within_segment(line, c):
-                    went_down = side == 1
-                    direction = "in" if went_down == (line.in_direction == "down") else "out"
+                    direction = "in" if self._moved(line, side) == line.in_direction else "out"
                     self.counts[line.name][direction] += 1
                     m = self.counts_by_bucket.setdefault(bucket, {"in": 0, "out": 0})
                     m[direction] += 1
@@ -138,6 +137,17 @@ class Analytics:
         self._alerted = {a for a in self._alerted if a[2] not in gone}
         for tid in gone:
             del self._last_seen[tid]
+
+    @staticmethod
+    def _moved(line: Line, side: int) -> str:
+        """Which way, on screen, a track went when it crossed to `side`: down/up for a mostly
+        horizontal line, left/right for a mostly vertical one. Independent of which end is p1, so a
+        line drawn right-to-left counts the same as one drawn left-to-right."""
+        (x1, y1), (x2, y2) = line.p1, line.p2
+        nx, ny = (y1 - y2) * side, (x2 - x1) * side   # normal pointing to the side the track moved to
+        if abs(x2 - x1) >= abs(y2 - y1):
+            return "down" if ny > 0 else "up"
+        return "right" if nx > 0 else "left"
 
     @staticmethod
     def _within_segment(line: Line, pt) -> bool:

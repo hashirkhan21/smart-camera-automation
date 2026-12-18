@@ -71,9 +71,13 @@ def load_config(path: str | Path) -> tuple[list[Line], list[Zone], dict]:
         p1, p2 = _point(l.get("p1"), f"{where} p1"), _point(l.get("p2"), f"{where} p2")
         if p1 == p2:
             raise ConfigError(f"{where}: p1 and p2 are the same point")
-        direction = l.get("in_direction", "down")
-        if direction not in ("down", "up"):
-            raise ConfigError(f"{where}: in_direction must be 'down' or 'up', got {direction!r}")
+        (x1, y1), (x2, y2) = p1, p2
+        across = ("down", "up") if abs(x2 - x1) >= abs(y2 - y1) else ("left", "right")
+        direction = l.get("in_direction", across[0])
+        if direction not in across:
+            shape = "mostly horizontal" if across[0] == "down" else "mostly vertical"
+            raise ConfigError(f"{where}: the line is {shape}, so in_direction must be "
+                              f"{across[0]!r} or {across[1]!r}, got {direction!r}")
         if l["name"] in names:
             raise ConfigError(f"{where}: name {l['name']!r} is used twice")
         names.add(l["name"])

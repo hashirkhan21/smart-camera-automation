@@ -20,7 +20,8 @@ limits for venues, and staff dispatch when a crowd builds.
   not exercised by the tests or the numbers below.
 - **Multi-object tracking**: a constant-velocity Kalman filter per person, matched to detections with the
   Hungarian algorithm (implemented in the repo), with track confirmation and short-occlusion survival.
-- **Analytics**: directional line counting with hysteresis (jitter on the line is not double counted),
+- **Analytics**: directional line counting with hysteresis (jitter on the line is not double counted;
+  `in_direction` is `down`/`up` for a mostly horizontal line and `left`/`right` for a mostly vertical one),
   zone occupancy, dwell time per person, traffic per time bucket, and a movement heatmap.
 - **Rules to events**: "someone has stayed in the restricted zone longer than N seconds" and "at least K
   people in the doorway for T seconds". Each event fires once and re-arms when the situation clears; a

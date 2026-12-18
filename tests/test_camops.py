@@ -461,3 +461,24 @@ def test_a_stream_does_not_keep_per_frame_track_history(tmp_path, monkeypatch):
     r = run("rtsp://camera.example/stream", ROOT / "sample_data" / "entrance_config.json", tmp_path / "out",
             LLMClient(LLMConfig("offline")), save_video=False, max_seconds=0.25)
     assert r.frames == 5 and r.tracks_per_frame == []
+
+
+@pytest.mark.parametrize("p1, p2, in_direction, path", [
+    ((0, 100), (200, 100), "down", [(50, y) for y in range(80, 121, 4)]),   # drawn left to right
+    ((200, 100), (0, 100), "down", [(50, y) for y in range(80, 121, 4)]),   # same line drawn right to left
+    ((100, 0), (100, 200), "right", [(x, 50) for x in range(80, 121, 4)]),  # side door, walking right
+    ((100, 200), (100, 0), "left", [(x, 50) for x in range(120, 79, -4)]),  # drawn bottom to top, walking left
+])
+def test_crossings_follow_the_screen_direction_not_the_point_order(p1, p2, in_direction, path):
+    an = Analytics([Line("door", p1, p2, in_direction)], [], 20, (200, 200))
+    for f, (x, y) in enumerate(path):
+        an.update(f, [T(1, x, y)])
+    assert an.counts["door"] == {"in": 1, "out": 0}
+
+
+def test_a_vertical_line_needs_left_or_right(tmp_path):
+    from camops.pipeline import ConfigError, load_config
+    with pytest.raises(ConfigError, match="mostly vertical, so in_direction must be 'left' or 'right'"):
+        load_config(_cfg(tmp_path, {"lines": [{"name": "side", "p1": [100, 0], "p2": [100, 200], "in_direction": "down"}]}))
+    lines, _, _ = load_config(_cfg(tmp_path, {"lines": [{"name": "side", "p1": [100, 0], "p2": [100, 200]}]}))
+    assert lines[0].in_direction == "left"
