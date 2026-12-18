@@ -93,6 +93,21 @@ def test_incident_uses_llm_and_falls_back(tmp_path):
     assert "Visitor in staff area" in (tmp_path / "incidents.csv").read_text()
 
 
+def test_each_run_starts_a_fresh_incident_log(tmp_path):
+    import csv as _csv
+    frame = np.zeros((100, 100, 3), np.uint8)
+    first = IncidentManager(tmp_path, FakeLLM(LLMError("down")))
+    first.handle(_event(), frame, {})
+    first.handle(_event(), frame, {})
+    assert len(list((tmp_path / "snapshots").glob("incident_*.jpg"))) == 2
+
+    IncidentManager(tmp_path, FakeLLM(LLMError("down")))  # a quiet second run
+    with (tmp_path / "incidents.csv").open() as f:
+        reader = _csv.DictReader(f)
+        assert reader.fieldnames[:3] == ["id", "type", "zone"] and list(reader) == []
+    assert list((tmp_path / "snapshots").glob("incident_*.jpg")) == []
+
+
 @pytest.mark.slow
 def test_end_to_end_on_synthetic_clip(tmp_path):
     render(tmp_path / "data", seconds=30)

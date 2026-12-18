@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import csv
 import json
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 
 import cv2
@@ -77,9 +77,15 @@ def _clean_write_up(reply) -> dict:
 class IncidentManager:
     def __init__(self, out_dir: Path, llm: LLMClient, webhook_url: str = "", camera_name: str = "camera-1"):
         self.out = Path(out_dir)
-        (self.out / "snapshots").mkdir(parents=True, exist_ok=True)
+        snaps = self.out / "snapshots"
+        snaps.mkdir(parents=True, exist_ok=True)
+        for old in snaps.glob("incident_*.jpg"):  # a previous run's pictures would sit beside this run's
+            old.unlink()
         self.llm, self.webhook_url, self.camera = llm, webhook_url, camera_name
         self.incidents: list[Incident] = []
+        # Start the log with just a header, so a quiet run still leaves a readable incidents.csv.
+        with (self.out / "incidents.csv").open("w", newline="", encoding="utf-8") as f:
+            csv.DictWriter(f, fieldnames=[x.name for x in fields(Incident)]).writeheader()
 
     def handle(self, e: Event, frame: np.ndarray, boxes: dict[int, tuple[int, int, int, int]]) -> Incident:
         snap = frame.copy()
@@ -111,13 +117,8 @@ class IncidentManager:
         return inc
 
     def _log(self, inc: Incident) -> None:
-        path = self.out / "incidents.csv"
-        new = not path.exists()
-        with path.open("a", newline="", encoding="utf-8") as f:
-            w = csv.DictWriter(f, fieldnames=list(asdict(inc)))
-            if new:
-                w.writeheader()
-            w.writerow(asdict(inc))
+        with (self.out / "incidents.csv").open("a", newline="", encoding="utf-8") as f:
+            csv.DictWriter(f, fieldnames=list(asdict(inc))).writerow(asdict(inc))
 
     def _alert(self, inc: Incident) -> None:
         """Slack-compatible payload; works with Teams/Discord/Zapier/n8n webhooks that accept JSON."""

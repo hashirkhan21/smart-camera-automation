@@ -153,7 +153,6 @@ def run(video: str | Path, config: str | Path, out_dir: str | Path, llm: LLMClie
     """
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    (out / "incidents.csv").unlink(missing_ok=True)
     lines, zones, cfg = load_config(config)
     cap = cv2.VideoCapture(str(video))
     if not cap.isOpened():
