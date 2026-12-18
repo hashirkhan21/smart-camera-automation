@@ -30,12 +30,83 @@ class RunResult:
     tracks_per_frame: list = field(default_factory=list)
 
 
+class ConfigError(ValueError):
+    """A camera config that cannot work, with a message that says which entry and why."""
+
+
+def _point(value, where: str) -> tuple[int, int]:
+    if (not isinstance(value, (list, tuple)) or len(value) != 2
+            or not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in value)):
+        raise ConfigError(f"{where}: expected a point [x, y], got {value!r}")
+    return int(value[0]), int(value[1])
+
+
+def _positive(entry: dict, key: str, default, where: str):
+    value = entry.get(key, default)
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
+        raise ConfigError(f"{where}: {key} must be a positive number, got {value!r}")
+    return value
+
+
 def load_config(path: str | Path) -> tuple[list[Line], list[Zone], dict]:
-    cfg = json.loads(Path(path).read_text())
-    lines = [Line(l["name"], tuple(l["p1"]), tuple(l["p2"]), l.get("in_direction", "down")) for l in cfg.get("lines", [])]
-    zones = [Zone(z["name"], [tuple(p) for p in z["polygon"]], z.get("kind", "watch"), z.get("max_dwell_s", 5.0),
-                  z.get("max_people", 4), z.get("min_crowd_s", 2.0)) for z in cfg.get("zones", [])]
+    """Read and check a camera config. Every problem is reported by name (e.g. "zones[1] 'doorway'")."""
+    try:
+        cfg = json.loads(Path(path).read_text())
+    except FileNotFoundError as exc:
+        raise ConfigError(f"config file not found: {path}") from exc
+    except json.JSONDecodeError as exc:
+        raise ConfigError(f"{path} is not valid JSON: {exc}") from exc
+    if not isinstance(cfg, dict):
+        raise ConfigError(f"{path}: expected a JSON object with 'lines' and 'zones'")
+    if not cfg.get("lines") and not cfg.get("zones"):
+        raise ConfigError(f"{path}: add at least one counting line or zone")
+
+    lines, names = [], set()
+    for i, l in enumerate(cfg.get("lines", [])):
+        where = f"lines[{i}] {l.get('name', '')!r}" if isinstance(l, dict) else f"lines[{i}]"
+        if not isinstance(l, dict) or not l.get("name"):
+            raise ConfigError(f"{where}: each line needs a name, p1 and p2")
+        p1, p2 = _point(l.get("p1"), f"{where} p1"), _point(l.get("p2"), f"{where} p2")
+        if p1 == p2:
+            raise ConfigError(f"{where}: p1 and p2 are the same point")
+        direction = l.get("in_direction", "down")
+        if direction not in ("down", "up"):
+            raise ConfigError(f"{where}: in_direction must be 'down' or 'up', got {direction!r}")
+        if l["name"] in names:
+            raise ConfigError(f"{where}: name {l['name']!r} is used twice")
+        names.add(l["name"])
+        lines.append(Line(l["name"], p1, p2, direction))
+
+    zones = []
+    for i, z in enumerate(cfg.get("zones", [])):
+        where = f"zones[{i}] {z.get('name', '')!r}" if isinstance(z, dict) else f"zones[{i}]"
+        if not isinstance(z, dict) or not z.get("name"):
+            raise ConfigError(f"{where}: each zone needs a name and a polygon")
+        poly = z.get("polygon")
+        if not isinstance(poly, list) or len(poly) < 3:
+            raise ConfigError(f"{where}: polygon needs at least 3 points")
+        polygon = [_point(p, f"{where} polygon") for p in poly]
+        kind = z.get("kind", "watch")
+        if kind not in ("restricted", "crowd", "watch"):
+            raise ConfigError(f"{where}: kind must be restricted, crowd or watch, got {kind!r}")
+        if z["name"] in names:
+            raise ConfigError(f"{where}: name {z['name']!r} is used twice")
+        names.add(z["name"])
+        zones.append(Zone(z["name"], polygon, kind, _positive(z, "max_dwell_s", 5.0, where),
+                          int(_positive(z, "max_people", 4, where)), _positive(z, "min_crowd_s", 2.0, where)))
     return lines, zones, cfg
+
+
+def check_fits_frame(lines: list[Line], zones: list[Zone], width: int, height: int) -> list[str]:
+    """Warnings for points outside the video frame (usually a config drawn for another camera resolution)."""
+    out = []
+    for l in lines:
+        if any(not (0 <= x <= width and 0 <= y <= height) for x, y in (l.p1, l.p2)):
+            out.append(f"line {l.name!r} has a point outside the {width}x{height} frame")
+    for z in zones:
+        if any(not (0 <= x <= width and 0 <= y <= height) for x, y in z.polygon):
+            out.append(f"zone {z.name!r} has a point outside the {width}x{height} frame")
+    return out
 
 
 def draw(frame, tracks, lines, zones, analytics, frame_idx, fps):
@@ -76,6 +147,8 @@ def run(video: str | Path, config: str | Path, out_dir: str | Path, llm: LLMClie
         raise FileNotFoundError(video)
     fps = cap.get(cv2.CAP_PROP_FPS) or 20
     w, h = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+    for warning in check_fits_frame(lines, zones, w, h):
+        print(f"  ! config: {warning}")
     det = MotionDetector(**cfg.get("motion", {})) if detector == "motion" else YoloDetector()
     tracker = Tracker(**cfg.get("tracker", {}))
     analytics = Analytics(lines, zones, fps, (h, w), cfg.get("bucket_s", 60))

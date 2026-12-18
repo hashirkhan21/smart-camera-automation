@@ -5,7 +5,7 @@ import argparse
 import os
 
 from .llm import LLMClient
-from .pipeline import run
+from .pipeline import ConfigError, load_config, run
 
 
 def main() -> None:
@@ -17,6 +17,10 @@ def main() -> None:
     p.add_argument("--webhook", default=os.getenv("CAMOPS_WEBHOOK_URL", ""), help="Slack/Teams/Zapier/n8n webhook for incidents")
     p.add_argument("--no-video", action="store_true", help="skip writing the annotated video")
     a = p.parse_args()
+    try:
+        load_config(a.config)
+    except ConfigError as exc:
+        p.error(str(exc))
 
     llm = LLMClient()
     print(f"camops: detector={a.detector} llm={llm.config.provider}")

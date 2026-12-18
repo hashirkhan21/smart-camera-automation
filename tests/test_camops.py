@@ -1,3 +1,4 @@
+import re
 import json
 from pathlib import Path
 
@@ -113,3 +114,37 @@ def test_incident_write_up_survives_incomplete_model_replies(tmp_path, reply, wr
     inc = IncidentManager(tmp_path, FakeLLM(reply)).handle(_event(), np.zeros((50, 50, 3), np.uint8), {})
     assert (inc.written_by, inc.title, inc.severity) == (written_by, title, severity)
     assert inc.summary and inc.recommended_action  # missing fields come from the template, never empty
+
+
+def _cfg(tmp_path, data):
+    path = tmp_path / "cam.json"
+    path.write_text(data if isinstance(data, str) else json.dumps(data))
+    return path
+
+
+ZONE = {"name": "door", "polygon": [[0, 0], [10, 0], [10, 10]]}
+
+
+@pytest.mark.parametrize("data, message", [
+    ("{not json", "not valid JSON"),
+    ({}, "at least one counting line or zone"),
+    ({"lines": [{"name": "a", "p1": [0, 0], "p2": [0, 0]}]}, "same point"),
+    ({"lines": [{"name": "a", "p1": [0, 0], "p2": [5]}]}, "lines[0] 'a' p2: expected a point"),
+    ({"lines": [{"name": "a", "p1": [0, 0], "p2": [5, 5], "in_direction": "left"}]}, "in_direction"),
+    ({"zones": [{"name": "door", "polygon": [[0, 0], [1, 1]]}]}, "zones[0] 'door': polygon needs at least 3 points"),
+    ({"zones": [{**ZONE, "kind": "vip"}]}, "kind must be"),
+    ({"zones": [{**ZONE, "kind": "crowd", "max_people": 0}]}, "max_people must be a positive number"),
+    ({"zones": [ZONE, ZONE]}, "used twice"),
+])
+def test_bad_configs_are_named_clearly(tmp_path, data, message):
+    from camops.pipeline import ConfigError, load_config
+    with pytest.raises(ConfigError, match=re.escape(message)):
+        load_config(_cfg(tmp_path, data))
+
+
+def test_sample_config_loads_and_fits_the_sample_frame():
+    from camops.pipeline import check_fits_frame, load_config
+    lines, zones, _ = load_config(ROOT / "sample_data" / "entrance_config.json")
+    assert [l.name for l in lines] == ["entrance"] and len(zones) == 2
+    assert check_fits_frame(lines, zones, 640, 480) == []
+    assert check_fits_frame(lines, zones, 320, 240)  # drawn for 640x480, so a smaller frame is flagged
