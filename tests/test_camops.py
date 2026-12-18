@@ -514,9 +514,15 @@ def test_a_stream_reporting_its_clock_rate_still_times_dwell_in_seconds(tmp_path
     import camops.pipeline as pl
     real = pl.cv2.VideoCapture
 
-    class ClockRateCapture(real):  # what some RTSP cameras report through OpenCV
+    class ClockRateCapture:  # what some RTSP cameras report through OpenCV (wraps, never subclasses, cv2's class)
+        def __init__(self, source):
+            self._cap = real(source)
+
         def get(self, prop):
-            return 90000.0 if prop == pl.cv2.CAP_PROP_FPS else super().get(prop)
+            return 90000.0 if prop == pl.cv2.CAP_PROP_FPS else self._cap.get(prop)
+
+        def __getattr__(self, name):
+            return getattr(self._cap, name)
 
     monkeypatch.setattr(pl.cv2, "VideoCapture", ClockRateCapture)
     render(tmp_path / "data", seconds=2)
