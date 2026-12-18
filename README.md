@@ -1,5 +1,7 @@
 # Smart Camera Automation: video analytics that acts on what it sees
 
+[![tests](https://github.com/hashirkhan21/smart-camera-automation/actions/workflows/tests.yml/badge.svg)](https://github.com/hashirkhan21/smart-camera-automation/actions/workflows/tests.yml)
+
 Turns a fixed camera feed into business signals and automated follow-up. The system detects and tracks
 people, counts who goes in and out through a line, watches zones (a staff-only area, a doorway), and when a
 rule fires it takes action: saves a snapshot, writes an incident report (with an LLM when configured), logs
@@ -133,9 +135,14 @@ Processing speed is measured on a cloud CPU container and varies by machine.
 
 ## Tests
 
-`pytest -q` (7 tests) covers the assignment solver, ID persistence through crossing paths and short
+GitHub Actions runs the suite on Python 3.11 and 3.13 for every push and pull request (no API keys needed).
+
+`pytest -q` covers the assignment solver, ID persistence through crossing paths and short
 occlusion, line-count hysteresis, one-time loitering and crowding events, LLM incident write-ups with
 fallback, and an end-to-end run on a freshly rendered clip.
+`tests/test_llm_client.py` fakes the HTTP layer to check the LLM client's retry rules: rate limits,
+5xx errors and timeouts are retried, a bad key fails at once.
+
 
 ## Extending
 
