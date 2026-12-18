@@ -28,6 +28,8 @@ def main(argv: list[str] | None = None) -> None:
         p.error(f"video not found: {a.video}")
     if a.detector == "yolo" and importlib.util.find_spec("ultralytics") is None:
         p.error("--detector yolo needs the optional ultralytics package: pip install ultralytics")
+    if a.webhook and not a.webhook.startswith(("https://", "http://")):
+        p.error(f"--webhook must be an http(s) URL, got {a.webhook!r}")  # else every alert fails mid-run
     if a.max_seconds is not None and a.max_seconds <= 0:
         p.error("--max-seconds must be positive")
     try:

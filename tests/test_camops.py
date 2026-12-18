@@ -206,6 +206,8 @@ def test_stream_reconnects_then_gives_up(tmp_path, monkeypatch):
     (["sample_data/entrance.mp4", "--config", "nope.json"], {}, "config file not found"),
     (["sample_data/entrance.mp4", "--config", "sample_data/entrance_config.json", "--max-seconds", "0"], {}, "must be positive"),
     (["sample_data/entrance.mp4", "--config", "sample_data/entrance_config.json"], {"LLM_PROVIDER": "anthropic"}, "LLM_MODEL"),
+    (["sample_data/entrance.mp4", "--config", "sample_data/entrance_config.json", "--webhook", "hooks.slack.com/x"], {},
+     "--webhook must be an http(s) URL"),
 ])
 def test_cli_explains_bad_arguments(monkeypatch, capsys, argv, env, message):
     from camops.__main__ import main
