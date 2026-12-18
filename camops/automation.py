@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import csv
 import json
+import time
 from dataclasses import asdict, dataclass, fields
 from datetime import datetime, timezone
 from pathlib import Path
@@ -86,6 +87,7 @@ class IncidentManager:
         for old in snaps.glob("incident_*.jpg"):  # a previous run's pictures would sit beside this run's
             old.unlink()
         self.llm, self.webhook_url, self.camera = llm, webhook_url, camera_name
+        self._sleep = time.sleep
         self.live = live  # on a stream "18.6 s into the run" means little; say when it happened
         self.incidents: list[Incident] = []
         # Start the log with just a header, so a quiet run still leaves a readable incidents.csv.
@@ -134,12 +136,18 @@ class IncidentManager:
         """
         when = f"at {inc.at}" if inc.at else f"t={inc.time_s}s"
         text = f"*[{inc.severity.upper()}] {inc.title}* ({self.camera}, {when})\n{inc.summary}\nNext step: {inc.recommended_action}"
-        try:
-            httpx.post(self.webhook_url, json={"text": text, "incident": asdict(inc)}, timeout=10).raise_for_status()
-            return True
-        except httpx.HTTPError as exc:
-            print(f"  ! webhook failed: {exc}")
-            return False
+        for attempt in (1, 2):  # one retry, for a dropped connection or a busy receiver
+            try:
+                httpx.post(self.webhook_url, json={"text": text, "incident": asdict(inc)}, timeout=10).raise_for_status()
+                return True
+            except httpx.HTTPError as exc:
+                status = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None
+                if attempt == 1 and (status is None or status == 429 or status >= 500):
+                    self._sleep(2)
+                    continue
+                print(f"  ! webhook failed: {exc}")
+                return False
+        return False
 
     def shift_report(self, stats: dict) -> str:
         if not self.llm.is_offline:

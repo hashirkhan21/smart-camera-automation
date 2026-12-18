@@ -280,6 +280,7 @@ def test_webhook_outcome_is_recorded_per_incident(tmp_path, monkeypatch):
 
     monkeypatch.setattr(automation.httpx, "post", ok)
     mgr = IncidentManager(tmp_path, FakeLLM(LLMError("down")), webhook_url="https://hooks.example/x")
+    mgr._sleep = lambda s: None
     assert mgr.handle(_event(), frame, {}).alert == "sent"
     assert "[" in sent[0]["text"] and sent[0]["incident"]["zone"] == "staff-only"
 
@@ -385,3 +386,25 @@ def test_shift_report_falls_back_when_the_model_gives_nothing(tmp_path, reply):
     stats = {"entered": 15, "exited": 6, "duration_s": 30, "occupancy_peak": {"doorway": 5}}
     report = IncidentManager(tmp_path, FakeLLM(reply)).shift_report(stats)
     assert report.startswith("**Foot traffic:** 15 people in")
+
+
+@pytest.mark.parametrize("statuses, alert, posts", [
+    ([503, 200], "sent", 2),      # busy receiver: retried once
+    ([429, 429], "failed", 2),    # still busy: give up after the retry
+    ([400], "failed", 1),         # a bad request will not get better: no retry
+])
+def test_webhook_is_retried_once_on_busy_or_dropped(tmp_path, monkeypatch, statuses, alert, posts):
+    import httpx
+    from camops import automation
+    calls = []
+
+    def post(url, json=None, timeout=None):
+        calls.append(url)
+        return httpx.Response(statuses[len(calls) - 1], request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(automation.httpx, "post", post)
+    mgr = IncidentManager(tmp_path, FakeLLM(LLMError("down")), webhook_url="https://hooks.example/x")
+    waits = []
+    mgr._sleep = waits.append
+    assert mgr.handle(_event(), np.zeros((50, 50, 3), np.uint8), {}).alert == alert
+    assert len(calls) == posts and len(waits) == posts - 1

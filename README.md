@@ -30,7 +30,8 @@ limits for venues, and staff dispatch when a crowd builds.
   who left over a minute ago is dropped, so memory stays flat on a stream that runs for days.
 - **Automation**: per incident, a snapshot with the person boxed, a short write-up (title, severity,
   summary, next step) from an LLM or a template, a row in `incidents.csv`, and a webhook alert. If the
-  webhook is down the run carries on, and the row's `alert` column says `failed`.
+  webhook is busy or the connection drops, the alert is tried once more two seconds later; if it still fails,
+  the run carries on and the row's `alert` column says `failed`.
   On a live stream each incident also gets its wall-clock time (`at`, UTC), which the alert shows.
 - **Outputs**: annotated video, heatmap, `events.jsonl`, `stats.json`, `shift_report.md`, and a
   single-file `dashboard.html` (KPIs, traffic chart, heatmap, incident cards).
