@@ -39,6 +39,7 @@ class Incident:
     recommended_action: str
     snapshot: str
     written_by: str
+    alert: str = ""         # "sent", "failed" or "" when no webhook is set
 
 
 def template_incident(e: Event) -> dict:
@@ -110,9 +111,9 @@ class IncidentManager:
         inc = Incident(len(self.incidents) + 1, e.type, e.zone, e.time_s, e.frame, " ".join(map(str, e.track_ids)),
                        data["severity"], data["title"], data["summary"], data["recommended_action"], name, by)
         self.incidents.append(inc)
-        self._log(inc)
         if self.webhook_url:
-            self._alert(inc)
+            inc.alert = "sent" if self._alert(inc) else "failed"
+        self._log(inc)
         print(f"  ! incident #{inc.id} [{inc.severity}] {inc.title} at {inc.time_s}s")
         return inc
 
@@ -120,13 +121,18 @@ class IncidentManager:
         with (self.out / "incidents.csv").open("a", newline="", encoding="utf-8") as f:
             csv.DictWriter(f, fieldnames=list(asdict(inc))).writerow(asdict(inc))
 
-    def _alert(self, inc: Incident) -> None:
-        """Slack-compatible payload; works with Teams/Discord/Zapier/n8n webhooks that accept JSON."""
+    def _alert(self, inc: Incident) -> bool:
+        """Slack-compatible payload; works with Teams/Discord/Zapier/n8n webhooks that accept JSON.
+
+        Returns False when the post fails; the incident is still logged, and its alert column says so.
+        """
         text = f"*[{inc.severity.upper()}] {inc.title}* ({self.camera}, t={inc.time_s}s)\n{inc.summary}\nNext step: {inc.recommended_action}"
         try:
             httpx.post(self.webhook_url, json={"text": text, "incident": asdict(inc)}, timeout=10).raise_for_status()
+            return True
         except httpx.HTTPError as exc:
             print(f"  ! webhook failed: {exc}")
+            return False
 
     def shift_report(self, stats: dict) -> str:
         if not self.llm.is_offline:

@@ -29,6 +29,7 @@ class RunResult:
     incidents: int
     outputs: dict = field(default_factory=dict)
     tracks_per_frame: list = field(default_factory=list)
+    incident_list: list = field(default_factory=list)
 
 
 class ConfigError(ValueError):
@@ -236,4 +237,4 @@ def run(video: str | Path, config: str | Path, out_dir: str | Path, llm: LLMClie
     write_dashboard(out, stats, report)
     return RunResult(f, elapsed, f / elapsed if elapsed else 0, analytics.counts, len(incidents.incidents),
                      {k: str(out / k) for k in ("annotated.mp4", "heatmap.png", "events.jsonl", "incidents.csv", "stats.json", "shift_report.md", "dashboard.html")},
-                     per_frame)
+                     per_frame, incidents.incidents)

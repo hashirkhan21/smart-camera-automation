@@ -27,7 +27,8 @@ limits for venues, and staff dispatch when a crowd builds.
   crowd zone also waits `cooldown_s` (default 60) before alerting again, so a crowd that thins out for a
   moment and comes back does not send a second alert.
 - **Automation**: per incident, a snapshot with the person boxed, a short write-up (title, severity,
-  summary, next step) from an LLM or a template, a row in `incidents.csv`, and a webhook alert.
+  summary, next step) from an LLM or a template, a row in `incidents.csv`, and a webhook alert. If the
+  webhook is down the run carries on, and the row's `alert` column says `failed`.
 - **Outputs**: annotated video, heatmap, `events.jsonl`, `stats.json`, `shift_report.md`, and a
   single-file `dashboard.html` (KPIs, traffic chart, heatmap, incident cards).
 - **Measured**: an evaluation script scores counting, tracking and alerts against ground truth.

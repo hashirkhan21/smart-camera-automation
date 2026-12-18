@@ -264,3 +264,28 @@ def test_sample_config_tuning_is_accepted():
     from camops.pipeline import load_config
     _, _, cfg = load_config(ROOT / "sample_data" / "entrance_config.json")
     assert cfg["motion"]["history"] == 1500
+
+
+def test_webhook_outcome_is_recorded_per_incident(tmp_path, monkeypatch):
+    import httpx
+    from camops import automation
+    frame = np.zeros((100, 100, 3), np.uint8)
+    sent = []
+
+    def ok(url, json=None, timeout=None):
+        sent.append(json)
+        return httpx.Response(200, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(automation.httpx, "post", ok)
+    mgr = IncidentManager(tmp_path, FakeLLM(LLMError("down")), webhook_url="https://hooks.example/x")
+    assert mgr.handle(_event(), frame, {}).alert == "sent"
+    assert "[" in sent[0]["text"] and sent[0]["incident"]["zone"] == "staff-only"
+
+    def down(url, json=None, timeout=None):
+        raise httpx.ConnectError("refused")
+
+    monkeypatch.setattr(automation.httpx, "post", down)
+    assert mgr.handle(_event(), frame, {}).alert == "failed"
+    assert IncidentManager(tmp_path / "quiet", FakeLLM(LLMError("down"))).handle(_event(), frame, {}).alert == ""
+    rows = (tmp_path / "incidents.csv").read_text().splitlines()
+    assert rows[0].endswith(",alert") and rows[1].endswith(",sent") and rows[2].endswith(",failed")

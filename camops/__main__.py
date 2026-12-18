@@ -41,6 +41,9 @@ def main(argv: list[str] | None = None) -> None:
     except FileNotFoundError:
         p.exit(1, f"camops: could not open {a.video} (check the path or stream URL)\n")
     print(f"\n{r.frames} frames in {r.seconds:.1f}s ({r.fps_processed:.0f} fps) | counts {r.counts} | incidents {r.incidents}")
+    failed = sum(i.alert == "failed" for i in r.incident_list)
+    if failed:
+        print(f"  ! {failed} webhook alert(s) failed; see the alert column in incidents.csv")
     for name, path in r.outputs.items():
         print(f"  {name:<16} {path}")
 
