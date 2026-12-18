@@ -482,3 +482,10 @@ def test_a_vertical_line_needs_left_or_right(tmp_path):
         load_config(_cfg(tmp_path, {"lines": [{"name": "side", "p1": [100, 0], "p2": [100, 200], "in_direction": "down"}]}))
     lines, _, _ = load_config(_cfg(tmp_path, {"lines": [{"name": "side", "p1": [100, 0], "p2": [100, 200]}]}))
     assert lines[0].in_direction == "left"
+
+
+@pytest.mark.parametrize("polygon", [[[0, 0], [100, 0], [200, 0]], [[10, 10], [10, 10], [10, 10]]])
+def test_a_zone_with_no_area_is_refused(tmp_path, polygon):
+    from camops.pipeline import ConfigError, load_config
+    with pytest.raises(ConfigError, match="'flat'.*no area"):
+        load_config(_cfg(tmp_path, {"zones": [{"name": "flat", "polygon": polygon}]}))

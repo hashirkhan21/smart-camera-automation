@@ -92,6 +92,9 @@ def load_config(path: str | Path) -> tuple[list[Line], list[Zone], dict]:
         if not isinstance(poly, list) or len(poly) < 3:
             raise ConfigError(f"{where}: polygon needs at least 3 points")
         polygon = [_point(p, f"{where} polygon") for p in poly]
+        area = abs(sum(x1 * y2 - x2 * y1 for (x1, y1), (x2, y2) in zip(polygon, polygon[1:] + polygon[:1]))) / 2
+        if area == 0:  # all points on one line: no one can ever be inside, so the zone would stay silent
+            raise ConfigError(f"{where}: polygon has no area (its points are on one line or repeated)")
         kind = z.get("kind", "watch")
         if kind not in ("restricted", "crowd", "watch"):
             raise ConfigError(f"{where}: kind must be restricted, crowd or watch, got {kind!r}")
