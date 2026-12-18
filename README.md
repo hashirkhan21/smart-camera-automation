@@ -80,6 +80,10 @@ export LLM_API_KEY=...
 python -m camops rtsp://camera.local/stream --config my_camera.json --webhook https://hooks.slack.com/services/...
 ```
 
+For a stream, a dropped connection is reopened up to 5 times in a row (with backoff) before the run ends,
+and `--max-seconds 3600` stops after an hour of video so the dashboard and shift report get written.
+Reconnects are tested with a simulated dead stream, not against a real camera.
+
 ## About the sample data
 
 There is no real footage in this repo. `camops/synth.py` renders a 30-second overhead clip of a shop

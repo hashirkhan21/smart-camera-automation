@@ -136,8 +136,18 @@ def draw(frame, tracks, lines, zones, analytics, frame_idx, fps):
     return out
 
 
+def _is_stream(source: str | Path) -> bool:
+    return "://" in str(source)
+
+
 def run(video: str | Path, config: str | Path, out_dir: str | Path, llm: LLMClient | None = None,
-        detector: str = "motion", webhook_url: str = "", save_video: bool = True) -> RunResult:
+        detector: str = "motion", webhook_url: str = "", save_video: bool = True,
+        max_seconds: float | None = None, reconnects: int = 5) -> RunResult:
+    """Process a video file or a live stream.
+
+    ``max_seconds`` stops after that much video (a stream otherwise runs until it ends).
+    For a stream URL, a dropped connection is reopened up to ``reconnects`` times in a row.
+    """
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     (out / "incidents.csv").unlink(missing_ok=True)
@@ -157,25 +167,37 @@ def run(video: str | Path, config: str | Path, out_dir: str | Path, llm: LLMClie
     events_f = (out / "events.jsonl").open("w")
 
     t0, f, first_frame, per_frame = time.perf_counter(), 0, None, []
-    while True:
-        ok, frame = cap.read()
-        if not ok:
-            break
-        if first_frame is None:
-            first_frame = frame.copy()
-        tracks = tracker.update(det(frame))
-        per_frame.append([(t.id, *t.center) for t in tracks])
-        for e in analytics.update(f, tracks):
-            events_f.write(json.dumps(e.__dict__) + "\n")
-            incidents.handle(e, frame, {t.id: t.box for t in tracks})
+    max_frames = int(max_seconds * fps) if max_seconds else None
+    failures = 0
+    try:
+        while max_frames is None or f < max_frames:
+            ok, frame = cap.read()
+            if not ok:
+                if not _is_stream(video) or failures >= reconnects:
+                    break
+                failures += 1
+                print(f"  ! stream dropped, reconnecting ({failures}/{reconnects})")
+                cap.release()
+                time.sleep(min(2 ** failures, 30))
+                cap = cv2.VideoCapture(str(video))
+                continue
+            failures = 0
+            if first_frame is None:
+                first_frame = frame.copy()
+            tracks = tracker.update(det(frame))
+            per_frame.append([(t.id, *t.center) for t in tracks])
+            for e in analytics.update(f, tracks):
+                events_f.write(json.dumps(e.__dict__) + "\n")
+                incidents.handle(e, frame, {t.id: t.box for t in tracks})
+            if writer:
+                writer.write(draw(frame, tracks, lines, zones, analytics, f, fps))
+            f += 1
+    finally:  # close the video, writer and event log even if a frame raises, so outputs stay readable
+        elapsed = time.perf_counter() - t0
+        cap.release()
+        events_f.close()
         if writer:
-            writer.write(draw(frame, tracks, lines, zones, analytics, f, fps))
-        f += 1
-    elapsed = time.perf_counter() - t0
-    cap.release()
-    events_f.close()
-    if writer:
-        writer.release()
+            writer.release()
 
     cv2.imwrite(str(out / "heatmap.png"), analytics.heatmap_image(first_frame if first_frame is not None else np.zeros((h, w, 3), np.uint8)))
     total = {"in": sum(c["in"] for c in analytics.counts.values()), "out": sum(c["out"] for c in analytics.counts.values())}

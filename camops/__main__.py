@@ -15,6 +15,7 @@ def main() -> None:
     p.add_argument("--out", default="output")
     p.add_argument("--detector", default="motion", choices=["motion", "yolo"])
     p.add_argument("--webhook", default=os.getenv("CAMOPS_WEBHOOK_URL", ""), help="Slack/Teams/Zapier/n8n webhook for incidents")
+    p.add_argument("--max-seconds", type=float, help="stop after this many seconds of video (useful for streams)")
     p.add_argument("--no-video", action="store_true", help="skip writing the annotated video")
     a = p.parse_args()
     try:
@@ -24,7 +25,7 @@ def main() -> None:
 
     llm = LLMClient()
     print(f"camops: detector={a.detector} llm={llm.config.provider}")
-    r = run(a.video, a.config, a.out, llm, a.detector, a.webhook, not a.no_video)
+    r = run(a.video, a.config, a.out, llm, a.detector, a.webhook, not a.no_video, a.max_seconds)
     print(f"\n{r.frames} frames in {r.seconds:.1f}s ({r.fps_processed:.0f} fps) | counts {r.counts} | incidents {r.incidents}")
     for name, path in r.outputs.items():
         print(f"  {name:<16} {path}")

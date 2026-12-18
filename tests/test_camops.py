@@ -148,3 +148,39 @@ def test_sample_config_loads_and_fits_the_sample_frame():
     assert [l.name for l in lines] == ["entrance"] and len(zones) == 2
     assert check_fits_frame(lines, zones, 640, 480) == []
     assert check_fits_frame(lines, zones, 320, 240)  # drawn for 640x480, so a smaller frame is flagged
+
+
+def test_max_seconds_stops_early(tmp_path):
+    render(tmp_path / "data", seconds=4)
+    r = run(tmp_path / "data" / "entrance.mp4", ROOT / "sample_data" / "entrance_config.json", tmp_path / "out",
+            LLMClient(LLMConfig("offline")), save_video=False, max_seconds=1.5)
+    assert r.frames == 30  # 1.5 s at 20 fps
+    assert json.loads((tmp_path / "out" / "stats.json").read_text())["duration_s"] == 1.5
+
+
+def test_stream_reconnects_then_gives_up(tmp_path, monkeypatch):
+    import camops.pipeline as pl
+
+    opened = []
+
+    class DeadStream:
+        def __init__(self, src):
+            opened.append(src)
+
+        def isOpened(self):
+            return True
+
+        def get(self, prop):
+            return {pl.cv2.CAP_PROP_FPS: 20, pl.cv2.CAP_PROP_FRAME_WIDTH: 640, pl.cv2.CAP_PROP_FRAME_HEIGHT: 480}.get(prop, 0)
+
+        def read(self):
+            return False, None
+
+        def release(self):
+            pass
+
+    monkeypatch.setattr(pl.cv2, "VideoCapture", DeadStream)
+    monkeypatch.setattr(pl.time, "sleep", lambda s: None)
+    r = run("rtsp://camera.example/stream", ROOT / "sample_data" / "entrance_config.json", tmp_path / "out",
+            LLMClient(LLMConfig("offline")), save_video=False, reconnects=2)
+    assert r.frames == 0 and len(opened) == 3  # first open + 2 reconnects
