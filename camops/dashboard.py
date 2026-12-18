@@ -50,13 +50,18 @@ def _traffic_svg(stats: dict) -> str:
     return "".join(parts)
 
 
+def _when(incident: dict) -> str:
+    """Time of day on a live stream (seconds since the program started would mean little), else t=N s."""
+    return html.escape(incident["at"]) if incident.get("at") else f't={incident["time_s"]} s'
+
+
 def write_dashboard(out: Path, stats: dict, report_md: str) -> Path:
     peak_zone, peak = max(stats["occupancy_peak"].items(), key=lambda kv: kv[1]) if stats["occupancy_peak"] else ("-", 0)
     rows = "".join(
         f'<div class="inc"><img src="{_img(out / "snapshots" / i["snapshot"])}" alt="snapshot of incident {i["id"]}">'
         f'<div><div class="sev {i["severity"]}">{i["severity"].upper()}</div><h3>#{i["id"]} {html.escape(i["title"])}</h3>'
         f'<p>{html.escape(i["summary"])}</p><p class="muted">Next step: {html.escape(i["recommended_action"])} '
-        f'&middot; t={i["time_s"]} s &middot; written by {i["written_by"]}{_alert_note(i.get("alert", ""))}</p></div></div>'
+        f'&middot; {_when(i)} &middot; written by {i["written_by"]}{_alert_note(i.get("alert", ""))}</p></div></div>'
         for i in stats["incidents"]
     ) or "<p class='muted'>No incidents.</p>"
     table = "".join(f"<tr><td>{s}s</td><td>{v['in']}</td><td>{v['out']}</td></tr>" for s, v in stats["counts_by_bucket"].items())
@@ -80,7 +85,7 @@ svg{{width:100%;height:auto}} .grid{{stroke:var(--grid);stroke-width:1}} .axis{{
 img.heat{{width:100%;border-radius:6px}} table{{border-collapse:collapse;width:100%}} td,th{{padding:2px 8px;text-align:right;border-bottom:1px solid var(--grid)}}
 pre{{white-space:pre-wrap;font:inherit}}
 </style></head><body><div class="viz-root">
-<h1>{html.escape(stats['camera'])}</h1><div class="muted">{stats['duration_s']} s of video analysed</div>
+<h1>{html.escape(stats['camera'])}</h1><div class="muted">{stats['duration_s']} s of {"the stream" if stats.get("live") else "video"} analysed</div>
 <div class="grid4">
 <div class="card kpi"><div class="muted">People in</div><div class="v">{stats['entered']}</div></div>
 <div class="card kpi"><div class="muted">People out</div><div class="v">{stats['exited']}</div></div>

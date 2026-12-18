@@ -275,6 +275,7 @@ def run(video: str | Path, config: str | Path, out_dir: str | Path, llm: LLMClie
     stats = {
         "camera": cfg.get("camera", "camera-1"),
         "duration_s": round(f / fps, 1),
+        "live": _is_stream(video),
         "entered": total["in"],
         "exited": total["out"],
         "counts_by_line": analytics.counts,

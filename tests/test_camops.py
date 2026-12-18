@@ -530,3 +530,16 @@ def test_a_stream_reporting_its_clock_rate_still_times_dwell_in_seconds(tmp_path
     r = pl.run(tmp_path / "data" / "entrance.mp4", cfg, tmp_path / "out", LLMClient(LLMConfig("offline")),
                save_video=False)
     assert json.loads((tmp_path / "out" / "stats.json").read_text())["duration_s"] == round(r.frames / 20, 1)
+
+
+def test_dashboard_shows_wall_clock_times_for_a_stream(tmp_path):
+    from camops.dashboard import write_dashboard
+    inc = {"id": 1, "severity": "medium", "title": "Lingering", "summary": "s", "recommended_action": "a",
+           "time_s": 18.6, "snapshot": "missing.jpg", "written_by": "template", "alert": "", "at": "2026-12-18T09:00:00+00:00"}
+    stats = {"camera": "cam", "duration_s": 60, "entered": 1, "exited": 0, "bucket_s": 60, "counts_by_bucket": {},
+             "occupancy_peak": {}, "incidents": [inc], "live": True}
+    page = write_dashboard(tmp_path, stats, "report").read_text()
+    assert "2026-12-18T09:00:00+00:00" in page and "t=18.6 s" not in page and "s of the stream analysed" in page
+    stats.update(live=False, incidents=[{**inc, "at": ""}])
+    page = write_dashboard(tmp_path, stats, "report").read_text()
+    assert "t=18.6 s" in page and "s of video analysed" in page
