@@ -23,7 +23,9 @@ limits for venues, and staff dispatch when a crowd builds.
 - **Analytics**: directional line counting with hysteresis (jitter on the line is not double counted),
   zone occupancy, dwell time per person, traffic per time bucket, and a movement heatmap.
 - **Rules to events**: "someone has stayed in the restricted zone longer than N seconds" and "at least K
-  people in the doorway for T seconds". Each event fires once and re-arms when the situation clears.
+  people in the doorway for T seconds". Each event fires once and re-arms when the situation clears; a
+  crowd zone also waits `cooldown_s` (default 60) before alerting again, so a crowd that thins out for a
+  moment and comes back does not send a second alert.
 - **Automation**: per incident, a snapshot with the person boxed, a short write-up (title, severity,
   summary, next step) from an LLM or a template, a row in `incidents.csv`, and a webhook alert.
 - **Outputs**: annotated video, heatmap, `events.jsonl`, `stats.json`, `shift_report.md`, and a

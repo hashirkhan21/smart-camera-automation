@@ -26,6 +26,7 @@ class Zone:
     max_dwell_s: float = 5.0            # restricted: alert after this many seconds inside
     max_people: int = 4                 # crowd: alert when this many people are inside...
     min_crowd_s: float = 2.0            # ...for at least this long
+    cooldown_s: float = 60.0            # crowd: no repeat alert for this zone within this time
 
     def contains(self, pt: tuple[float, float]) -> bool:
         return cv2.pointPolygonTest(np.array(self.polygon, np.int32), (float(pt[0]), float(pt[1])), False) >= 0
@@ -51,6 +52,7 @@ class Analytics:
         self._alerted: set[tuple[str, str, int]] = set()
         self._crowd_since: dict[str, int | None] = {z.name: None for z in zones}
         self._crowd_alerted: dict[str, bool] = {z.name: False for z in zones}
+        self._last_crowd_alert: dict[str, float] = {}           # zone -> time (s) of its last crowding alert
         self.occupancy: dict[str, list[int]] = {z.name: [] for z in zones}
         self.heat = np.zeros(shape, np.float32)
 
@@ -99,8 +101,12 @@ class Analytics:
                         self._crowd_since[z.name] = frame_idx
                     elif (frame_idx - since) / self.fps >= z.min_crowd_s and not self._crowd_alerted[z.name]:
                         self._crowd_alerted[z.name] = True
-                        events.append(Event("crowding", z.name, frame_idx, round(t_s, 1), [t.id for t in inside],
-                                            {"people": len(inside), "limit": z.max_people, "for_s": z.min_crowd_s}))
+                        last = self._last_crowd_alert.get(z.name)
+                        # a crowd that briefly thinned out and came back is the same crowd: no repeat alert
+                        if last is None or t_s - last >= z.cooldown_s:
+                            self._last_crowd_alert[z.name] = t_s
+                            events.append(Event("crowding", z.name, frame_idx, round(t_s, 1), [t.id for t in inside],
+                                                {"people": len(inside), "limit": z.max_people, "for_s": z.min_crowd_s}))
                 else:
                     self._crowd_since[z.name] = None
                     self._crowd_alerted[z.name] = False        # re-arm once the crowd clears

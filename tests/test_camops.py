@@ -202,3 +202,28 @@ def test_cli_explains_bad_arguments(monkeypatch, capsys, argv, env, message):
     with pytest.raises(SystemExit) as exit_info:
         main(argv)
     assert exit_info.value.code == 2 and message in capsys.readouterr().err
+
+
+def _flicker(zone, seconds=20, fps=10):
+    """Four people in the doorway, with the detector missing one of them for a frame every 3 s."""
+    an = Analytics([], [zone], fps, (200, 200))
+    events = []
+    for f in range(seconds * fps):
+        people = [T(i, 120 + 15 * i, 50) for i in range(4)]
+        if f % 30 == 29:
+            people = people[:3]
+        events += an.update(f, people)
+    return [e for e in events if e.type == "crowding"]
+
+
+def test_flickering_crowd_alerts_once_within_cooldown():
+    door = dict(name="door", polygon=[(100, 0), (200, 0), (200, 100), (100, 100)], kind="crowd",
+                max_people=4, min_crowd_s=1.0)
+    assert len(_flicker(Zone(**door))) == 1                   # default 60 s cooldown
+    assert len(_flicker(Zone(**door, cooldown_s=0))) > 3      # without it, every flicker re-alerts
+
+
+def test_cooldown_is_validated(tmp_path):
+    from camops.pipeline import ConfigError, load_config
+    with pytest.raises(ConfigError, match="cooldown_s"):
+        load_config(_cfg(tmp_path, {"zones": [{**ZONE, "cooldown_s": -5}]}))

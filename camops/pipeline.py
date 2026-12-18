@@ -92,8 +92,11 @@ def load_config(path: str | Path) -> tuple[list[Line], list[Zone], dict]:
         if z["name"] in names:
             raise ConfigError(f"{where}: name {z['name']!r} is used twice")
         names.add(z["name"])
+        cooldown = z.get("cooldown_s", 60.0)
+        if isinstance(cooldown, bool) or not isinstance(cooldown, (int, float)) or cooldown < 0:
+            raise ConfigError(f"{where}: cooldown_s must be 0 or more, got {cooldown!r}")
         zones.append(Zone(z["name"], polygon, kind, _positive(z, "max_dwell_s", 5.0, where),
-                          int(_positive(z, "max_people", 4, where)), _positive(z, "min_crowd_s", 2.0, where)))
+                          int(_positive(z, "max_people", 4, where)), _positive(z, "min_crowd_s", 2.0, where), cooldown))
     return lines, zones, cfg
 
 
