@@ -151,7 +151,9 @@ GitHub Actions runs the suite on Python 3.11 and 3.13 for every push and pull re
 
 `pytest -q` covers the assignment solver, ID persistence through crossing paths and short
 occlusion, line-count hysteresis, one-time loitering and crowding events, LLM incident write-ups with
-fallback, and an end-to-end run on a freshly rendered clip.
+fallback, and an end-to-end run on a freshly rendered clip. It also checks config validation, crowd
+cooldowns, per-visit dwell time, webhook success and failure, the dashboard with missing images, and
+stream reconnects with a simulated dead stream (not a real camera).
 `tests/test_llm_client.py` fakes the HTTP layer to check the LLM client's retry rules: rate limits,
 5xx errors and timeouts are retried, a bad key fails at once.
 
