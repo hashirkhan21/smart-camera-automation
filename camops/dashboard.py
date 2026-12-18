@@ -12,7 +12,7 @@ def _img(path: Path) -> str:
 
 def _traffic_svg(stats: dict) -> str:
     b, dur = stats["bucket_s"], stats["duration_s"]
-    starts = list(range(0, int(dur) + (0 if dur % b == 0 else 1), b))
+    starts = list(range(0, int(dur) + (0 if dur % b == 0 else 1), b)) or [0]  # an empty run still gets an axis
     data = [stats["counts_by_bucket"].get(str(s), {"in": 0, "out": 0}) for s in starts]
     vmax = max([max(d["in"], d["out"]) for d in data] + [1])
     W, H, L, B, T = 560, 220, 32, 28, 12
