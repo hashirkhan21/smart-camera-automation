@@ -591,3 +591,18 @@ def test_stream_password_is_hidden_in_messages():
     assert redact("rtsp://admin:s3cret@192.168.1.20:554/stream1") == "rtsp://admin:***@192.168.1.20:554/stream1"
     assert redact("http://cam.local/mjpeg") == "http://cam.local/mjpeg"
     assert redact("sample_data/entrance.mp4") == "sample_data/entrance.mp4"
+
+
+def test_long_runs_merge_chart_buckets_and_keep_the_counts():
+    import re
+
+    from camops.dashboard import MAX_BARS, _traffic_svg
+
+    stats = {"bucket_s": 10, "duration_s": 3600,
+             "counts_by_bucket": {str(i * 10): {"in": 1, "out": 2} for i in range(360)}}
+    svg = _traffic_svg(stats)
+    bars = re.findall(r'class="s-in"><title>([^<]+)</title>', svg)
+    assert len(bars) <= MAX_BARS
+    assert "per 120 seconds" in svg
+    assert sum(int(re.search(r": (\d+) in", t).group(1)) for t in bars) == 360
+    assert "h-" not in svg  # no bar drawn with a negative width

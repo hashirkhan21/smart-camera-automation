@@ -19,15 +19,24 @@ def _alert_note(alert: str) -> str:
     return {"sent": " &middot; alert sent", "failed": ' &middot; <strong class="fail">alert failed</strong>'}.get(alert, "")
 
 
+MAX_BARS = 30
+
+
 def _traffic_svg(stats: dict) -> str:
     b, dur = stats["bucket_s"], stats["duration_s"]
     starts = list(range(0, int(dur) + (0 if dur % b == 0 else 1), b)) or [0]  # an empty run still gets an axis
     data = [stats["counts_by_bucket"].get(str(s), {"in": 0, "out": 0}) for s in starts]
+    if len(starts) > MAX_BARS:
+        # an hour of 10 s buckets is 360 groups, too thin to draw: merge neighbours into wider buckets
+        f = -(-len(starts) // MAX_BARS)
+        data = [{k: sum(d[k] for d in data[i:i + f]) for k in ("in", "out")} for i in range(0, len(data), f)]
+        starts, b = starts[::f], b * f
     vmax = max([max(d["in"], d["out"]) for d in data] + [1])
     W, H, L, B, T = 560, 220, 32, 28, 12
     pw, ph = W - L - 8, H - B - T
     gw = pw / len(starts)
-    bw = min(14, (gw - 8) / 2)
+    bw = max(1.0, min(14, (gw - 8) / 2))
+    label_every = -(-len(starts) * 40 // pw)  # about one axis label per 40 px, so they don't overlap
     parts = [f'<svg viewBox="0 0 {W} {H}" role="img" aria-label="People in and out per {b} seconds">']
     for k in range(0, vmax + 1, max(1, vmax // 4)):
         y = T + ph - k / vmax * ph
@@ -41,11 +50,15 @@ def _traffic_svg(stats: dict) -> str:
             x = x0 + j * (bw + 2)
             y = T + ph - hgt
             label = f"{s}-{s + b} s: {v} {key}"
-            if v:
+            if v and bw >= 8 and hgt >= 4:
                 parts.append(f'<path d="M{x:.1f},{T + ph} V{y + 4:.1f} q0,-4 4,-4 h{bw - 8:.1f} q4,0 4,4 V{T + ph} Z" '
                              f'class="s-{key}"><title>{label}</title></path>')
+            elif v:  # too thin or short for rounded corners
+                parts.append(f'<rect x="{x:.1f}" y="{y:.1f}" width="{bw:.1f}" height="{hgt:.1f}" '
+                             f'class="s-{key}"><title>{label}</title></rect>')
             parts.append(f'<rect x="{x - 1:.1f}" y="{T}" width="{bw + 2:.1f}" height="{ph}" fill="transparent"><title>{label}</title></rect>')
-        parts.append(f'<text x="{L + i * gw + gw / 2:.1f}" y="{H - 8}" class="tick" text-anchor="middle">{s}s</text>')
+        if i % label_every == 0:
+            parts.append(f'<text x="{L + i * gw + gw / 2:.1f}" y="{H - 8}" class="tick" text-anchor="middle">{s}s</text>')
     parts.append(f'<line x1="{L}" x2="{W - 8}" y1="{T + ph}" y2="{T + ph}" class="axis"/></svg>')
     return "".join(parts)
 
