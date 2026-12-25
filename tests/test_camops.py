@@ -583,3 +583,11 @@ def test_failed_webhook_never_prints_the_secret_url(tmp_path, monkeypatch, capsy
     assert mgr.handle(_event(), np.zeros((100, 100, 3), np.uint8), {}).alert == "failed"
     out = capsys.readouterr().out
     assert "SECRETPART" not in out and "HTTP 403" in out
+
+
+def test_stream_password_is_hidden_in_messages():
+    from camops.pipeline import redact
+
+    assert redact("rtsp://admin:s3cret@192.168.1.20:554/stream1") == "rtsp://admin:***@192.168.1.20:554/stream1"
+    assert redact("http://cam.local/mjpeg") == "http://cam.local/mjpeg"
+    assert redact("sample_data/entrance.mp4") == "sample_data/entrance.mp4"

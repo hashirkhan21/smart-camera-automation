@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import inspect
 import json
+import re
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -203,6 +204,12 @@ def draw(frame, tracks, lines, zones, analytics, frame_idx, fps):
     return out
 
 
+def redact(source: str | Path) -> str:
+    """The video path or stream URL with any password hidden: rtsp://admin:secret@cam/1 ->
+    rtsp://admin:***@cam/1. Camera URLs often carry credentials, and messages end up in logs."""
+    return re.sub(r"(\w+://[^/:@\s]*):[^/@\s]*@", r"\1:***@", str(source))
+
+
 def _is_stream(source: str | Path) -> bool:
     return "://" in str(source)
 
@@ -220,7 +227,7 @@ def run(video: str | Path, config: str | Path, out_dir: str | Path, llm: LLMClie
     lines, zones, cfg = load_config(config)
     cap = cv2.VideoCapture(str(video))
     if not cap.isOpened():
-        raise FileNotFoundError(video)
+        raise FileNotFoundError(redact(video))
     fps = usable_fps(cap.get(cv2.CAP_PROP_FPS))
     w, h = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
     for warning in check_fits_frame(lines, zones, w, h):

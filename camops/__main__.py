@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 
 from .llm import LLMClient, LLMError
-from .pipeline import ConfigError, load_config, run
+from .pipeline import ConfigError, load_config, redact, run
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -41,7 +41,7 @@ def main(argv: list[str] | None = None) -> None:
     try:
         r = run(a.video, a.config, a.out, llm, a.detector, a.webhook, not a.no_video, a.max_seconds)
     except FileNotFoundError:
-        p.exit(1, f"camops: could not open {a.video} (check the path or stream URL)\n")
+        p.exit(1, f"camops: could not open {redact(a.video)} (check the path or stream URL)\n")
     print(f"\n{r.frames} frames in {r.seconds:.1f}s ({r.fps_processed:.0f} fps) | counts {r.counts} | incidents {r.incidents}")
     failed = sum(i.alert == "failed" for i in r.incident_list)
     if failed:
