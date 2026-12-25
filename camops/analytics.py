@@ -8,7 +8,6 @@ import numpy as np
 
 from .track import Track
 
-
 REVISIT_GAP_S = 1.0     # outside a zone longer than this, and dwell time starts again on return
 FORGET_AFTER_S = 60.0   # per-track state is dropped once a track has not been seen for this long
 

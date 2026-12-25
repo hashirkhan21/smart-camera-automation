@@ -1,5 +1,5 @@
-import re
 import json
+import re
 from pathlib import Path
 
 import numpy as np
@@ -42,7 +42,7 @@ def test_tracker_survives_short_occlusion():
     tr = Tracker(max_misses=5, min_hits=2)
     for f in range(10):
         tr.update([(f * 4, 50, 16, 16)])
-    for f in range(10, 13):
+    for _ in range(10, 13):
         tr.update([])                         # object hidden for 3 frames
     out = tr.update([(13 * 4, 50, 16, 16)])
     assert [t.id for t in out] == [1]
@@ -270,6 +270,7 @@ def test_sample_config_tuning_is_accepted():
 
 def test_webhook_outcome_is_recorded_per_incident(tmp_path, monkeypatch):
     import httpx
+
     from camops import automation
     frame = np.zeros((100, 100, 3), np.uint8)
     sent = []
@@ -299,7 +300,7 @@ def test_loitering_needs_one_continuous_visit():
     staff = Zone("staff", [(0, 0), (50, 0), (50, 50), (0, 50)], "restricted", max_dwell_s=2.0)
     an = Analytics([], [staff], 10, (200, 200))
     events, f = [], 0
-    for visit in range(3):                     # three 1.5 s visits with 3 s outside in between
+    for _visit in range(3):                     # three 1.5 s visits with 3 s outside in between
         for _ in range(15):
             events += an.update(f, [T(1, 20, 20)])
             f += 1
@@ -325,8 +326,10 @@ def test_state_for_departed_tracks_is_forgotten():
 
 
 def test_stream_incidents_carry_wall_clock_time(tmp_path, monkeypatch):
-    import httpx
     from datetime import datetime
+
+    import httpx
+
     from camops import automation
     frame = np.zeros((100, 100, 3), np.uint8)
     posted = []
@@ -397,6 +400,7 @@ def test_shift_report_falls_back_when_the_model_gives_nothing(tmp_path, reply):
 ])
 def test_webhook_is_retried_once_on_busy_or_dropped(tmp_path, monkeypatch, statuses, alert, posts):
     import httpx
+
     from camops import automation
     calls = []
 

@@ -5,7 +5,7 @@ import csv
 import json
 import time
 from dataclasses import asdict, dataclass, fields
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import cv2
@@ -106,7 +106,7 @@ class IncidentManager:
         name = f"incident_{len(self.incidents) + 1:03d}_{e.type}.jpg"
         cv2.imwrite(str(self.out / "snapshots" / name), snap)
 
-        at = datetime.now(timezone.utc).isoformat(timespec="seconds") if self.live else ""
+        at = datetime.now(UTC).isoformat(timespec="seconds") if self.live else ""
         data, by = template_incident(e, at), "template"
         if not self.llm.is_offline:
             try:
