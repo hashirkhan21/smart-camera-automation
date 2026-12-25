@@ -148,7 +148,9 @@ class IncidentManager:
                 if attempt == 1 and (status is None or status == 429 or status >= 500):
                     self._sleep(2)
                     continue
-                print(f"  ! webhook failed: {exc}")
+                # The webhook URL is a secret (anyone with it can post), so it is never printed.
+                reason = f"HTTP {status}" if status else type(exc).__name__
+                print(f"  ! webhook failed: {reason}")
                 return False
         return False
 

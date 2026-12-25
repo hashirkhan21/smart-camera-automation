@@ -565,3 +565,21 @@ def test_a_track_that_stays_all_day_keeps_a_short_trail():
     for _ in range(2000):                  # someone standing still in view on a stream
         tracks = tr.update([(100, 100, 20, 40)])
     assert len(tracks) == 1 and len(tracks[0].history) == HISTORY_LEN
+
+
+def test_failed_webhook_never_prints_the_secret_url(tmp_path, monkeypatch, capsys):
+    import httpx
+
+    from camops import automation
+
+    def rejected(url, json=None, timeout=None):
+        resp = httpx.Response(403, request=httpx.Request("POST", url))
+        raise httpx.HTTPStatusError("Client error '403' for url " + url, request=resp.request, response=resp)
+
+    monkeypatch.setattr(automation.httpx, "post", rejected)
+    mgr = IncidentManager(tmp_path, FakeLLM(LLMError("down")),
+                          webhook_url="https://hooks.slack.com/services/T000/B000/SECRETPART")
+    mgr._sleep = lambda s: None
+    assert mgr.handle(_event(), np.zeros((100, 100, 3), np.uint8), {}).alert == "failed"
+    out = capsys.readouterr().out
+    assert "SECRETPART" not in out and "HTTP 403" in out
